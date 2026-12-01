@@ -2,7 +2,8 @@
 x-nex:
   name: docmost Community Edition
   summary: Collaborative wiki and documentation software (alternative to Confluence, Notion)
-  description: Collaborative wiki and documentation software (alternative to Confluence, Notion).
+  description: Collaborative wiki and documentation software (alternative to Confluence, Notion). Includes
+    its own PostgreSQL database and Redis.
   category: productivity
   source: https://github.com/docmost/docmost
   website: https://docmost.com/
@@ -18,21 +19,30 @@ x-nex:
       help: Use Generate, which makes 32 letters and digits. It must be at least 32 characters. If Generate
         gives only 24 characters (older Nex), paste the output of openssl rand -hex 32 instead. Keep it with
         the application backups.
-    DATABASE_URL:
-      label: Database url
+    DB_PASSWORD:
+      label: Database password
       type: password
-      help: Use a unique value and keep it with the application backups.
-    REDIS_URL:
-      label: Redis url
+      generate: {format: alnum, length: 32}
+      help: Use Generate. Password of the bundled PostgreSQL account. Letters and digits only.
+    REDIS_PASSWORD:
+      label: Redis password
+      type: password
+      generate: {format: alnum, length: 32}
+      help: Use Generate. Password of the bundled Redis. Letters and digits only.
     STORAGE:
       label: Storage folder
       help: Choose the Nex-managed folder mounted at /app/data/storage.
+    DB_DATA:
+      label: PostgreSQL data
+      help: Keep this folder on This host and back it up with the app stopped.
+    REDIS_DATA:
+      label: Redis data
+      help: Keep this folder on This host and back it up with the app stopped.
     PORT:
       label: Port 3000/tcp
       help: The app listens on TCP port 3000 on its default Docker network. Nex does not publish it on host
         addresses.
-  post_install: Provision PostgreSQL and Redis before installing. Use their Nex application names in the connection
-    URLs. Create the workspace and administrator on first open.
+  post_install: Create the workspace and administrator on first open.
   web:
     port: 3000
 services:
@@ -43,9 +53,31 @@ services:
     environment:
       APP_URL: ${PUBLIC_URL}
       APP_SECRET: ${APP_SECRET}
-      DATABASE_URL: ${DATABASE_URL}
-      REDIS_URL: ${REDIS_URL}
+      DATABASE_URL: postgresql://docmost:${DB_PASSWORD}@postgres:5432/docmost
+      REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379
     volumes:
     - ${STORAGE}:/app/data/storage
     ports:
     - ${PORT:-3000}:3000/tcp
+  postgres:
+    image: docker.io/library/postgres:18
+    environment:
+      POSTGRES_DB: docmost
+      POSTGRES_USER: docmost
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+    volumes:
+    - ${DB_DATA}:/var/lib/postgresql
+    deploy:
+      replicas: 1
+  redis:
+    image: docker.io/library/redis:8
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+    command:
+    - sh
+    - -ec
+    - exec docker-entrypoint.sh redis-server --appendonly yes --requirepass "$$REDIS_PASSWORD"
+    volumes:
+    - ${REDIS_DATA}:/data
+    deploy:
+      replicas: 1

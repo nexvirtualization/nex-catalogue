@@ -2,7 +2,7 @@
 x-nex:
   name: Mail Archiver
   summary: Archive and search mail from existing accounts
-  description: Prepare PostgreSQL. Sign in on a trusted network with the configured application credentials,
+  description: Includes its own PostgreSQL database. Sign in on a trusted network with the configured application credentials,
     then add IMAP or other supported mail accounts. Use HTTPS for remote access.
   category: communication
   website: https://github.com/s1t5/mail-archiver
@@ -17,13 +17,12 @@ x-nex:
     service: mail-archiver
     scheme: http
     port: 5000
-  works_with:
-  - postgresql
   options:
-    DB_STRING:
-      label: PostgreSQL connection string
-      help: Enter an Npgsql connection string containing Host, Database, Username and Password.
+    DB_PASSWORD:
+      label: Database password
       type: password
+      generate: {format: alnum, length: 32}
+      help: Use Generate. Password of the bundled PostgreSQL account. Letters and digits only.
     ADMIN_USERNAME:
       label: Admin Username
       help: Initial application username.
@@ -42,11 +41,14 @@ x-nex:
       label: Data protection keys
       help: Select This host. Keep these keys together with backups of the archive database. Include this
         folder in a stopped Nex backup.
+    DB_DATA:
+      label: PostgreSQL data
+      help: Keep this folder on This host and back it up with the app stopped.
 services:
   mail-archiver:
     image: s1t5/mailarchiver:latest
     environment:
-      ConnectionStrings__DefaultConnection: ${DB_STRING}
+      ConnectionStrings__DefaultConnection: Host=postgres;Port=5432;Database=mail_archiver;Username=mail_archiver;Password=${DB_PASSWORD}
       Authentication__Username: ${ADMIN_USERNAME:-admin}
       Authentication__Password: ${ADMIN_PASSWORD}
       TimeZone__DisplayTimeZoneId: ${TZ:-Etc/UTC}
@@ -54,5 +56,15 @@ services:
     - ${PORT:-5000}:5000/tcp
     volumes:
     - ${DATA}:/app/DataProtection-Keys
+    deploy:
+      replicas: 1
+  postgres:
+    image: docker.io/library/postgres:18
+    environment:
+      POSTGRES_DB: mail_archiver
+      POSTGRES_USER: mail_archiver
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+    volumes:
+    - ${DB_DATA}:/var/lib/postgresql
     deploy:
       replicas: 1

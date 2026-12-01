@@ -2,8 +2,7 @@
 x-nex:
   name: NocoBase
   summary: Build database-backed business forms and workflows
-  description: Install PostgreSQL separately and create a dedicated database owned by a dedicated
-    non-superuser login. Sign in with the configured initial administrator email and password.
+  description: Includes its own PostgreSQL database. Sign in with the configured initial administrator email and password.
     If you have a SQLite deployment, keep a stopped backup and install this package separately.
     Skip the in-place update. SQLite data is not migrated.
   category: productivity
@@ -19,24 +18,12 @@ x-nex:
     service: nocobase
     scheme: http
     port: 80
-  works_with:
-  - postgresql
   options:
-    DB_HOST:
-      label: PostgreSQL host
-      help: Use the PostgreSQL installation's Name inside applications. Keep the database on the
-        private application network on internal port 5432.
-    DB_NAME:
-      label: PostgreSQL database
-      help: Create an empty database owned by the dedicated login before installing NocoBase.
-        Leave empty for nocobase.
-    DB_USER:
-      label: PostgreSQL login
-      help: Use the dedicated database owner with permission to create tables in its database.
     DB_PASSWORD:
-      label: PostgreSQL password
-      help: Enter the password for the dedicated database login.
+      label: Database password
       type: password
+      generate: {format: alnum, length: 32}
+      help: Use Generate. Password of the bundled PostgreSQL account. Letters and digits only.
     APP_SECRET:
       label: Application signing key
       help: Use Generate for a new installation. Keep the same key for recovery and protect it
@@ -57,17 +44,20 @@ x-nex:
     DATA:
       label: NocoBase state
       help: Select This host for local files and uploads. Stop NocoBase before backing up this folder
-        and the separate database with PostgreSQL tools compatible with the server version. Restore
-        both backups from the same stopped period before starting with the original signing key.
+        and the PostgreSQL data. Restore both backups from the same stopped period before starting
+        with the original signing key.
+    DB_DATA:
+      label: PostgreSQL data
+      help: Keep this folder on This host and back it up with the app stopped.
 services:
   nocobase:
     image: nocobase/nocobase:latest
     environment:
       DB_DIALECT: postgres
-      DB_HOST: ${DB_HOST}
+      DB_HOST: postgres
       DB_PORT: '5432'
-      DB_DATABASE: ${DB_NAME:-nocobase}
-      DB_USER: ${DB_USER}
+      DB_DATABASE: nocobase
+      DB_USER: nocobase
       DB_PASSWORD: ${DB_PASSWORD}
       APP_KEY: ${APP_SECRET}
       INIT_ROOT_EMAIL: ${ADMIN_EMAIL}
@@ -76,5 +66,15 @@ services:
     - ${PORT:-80}:80/tcp
     volumes:
     - ${DATA}:/app/nocobase/storage
+    deploy:
+      replicas: 1
+  postgres:
+    image: docker.io/library/postgres:18
+    environment:
+      POSTGRES_DB: nocobase
+      POSTGRES_USER: nocobase
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+    volumes:
+    - ${DB_DATA}:/var/lib/postgresql
     deploy:
       replicas: 1

@@ -2,15 +2,15 @@
 x-nex:
   name: Twenty
   summary: Manage customer records and sales workflows
-  description: Provision PostgreSQL and Redis. Keep web and worker on one host or use shared storage. Finish
-    the first workspace setup on a trusted HTTPS endpoint.
+  description: Includes its own PostgreSQL database and Redis queue. Keep web and worker on one host or use
+    shared storage. Finish the first workspace setup on a trusted HTTPS endpoint.
   category: productivity
   website: https://twenty.com
   source: https://github.com/twentyhq/twenty
   docs: https://docs.twenty.com/developers/self-host/docker-compose
   primary_service: twenty
-  post_install: Provision PostgreSQL and Redis. Keep web and worker on one host or use shared storage. Finish
-    the first workspace setup on a trusted HTTPS endpoint.
+  post_install: Keep web and worker on one host or use shared storage. Finish the first workspace setup on
+    a trusted HTTPS endpoint.
   license: AGPL-3.0
   architectures:
   - amd64
@@ -29,17 +29,26 @@ x-nex:
       label: Encryption key
       help: Use the credential or secret required by the upstream configuration.
       type: password
-    DATABASE_URL:
-      label: Database url
-      help: Connection URL for the database. Percent-encode special characters in credentials.
+    DB_PASSWORD:
+      label: Database password
       type: password
-    REDIS_URL:
-      label: Redis url
-      help: Enter the deployment value described in the upstream setup guide.
+      generate: {format: alnum, length: 32}
+      help: Use Generate. Password of the bundled PostgreSQL account. Letters and digits only.
+    REDIS_PASSWORD:
+      label: Redis password
+      type: password
+      generate: {format: alnum, length: 32}
+      help: Use Generate. Password of the bundled Redis queue. Letters and digits only.
     PORT:
       label: HTTP port
       help: The app listens on TCP port 3000 on its default Docker network. Nex does not publish it on host
         addresses.
+    DB_DATA:
+      label: PostgreSQL data
+      help: Keep this folder on This host and back it up with the app stopped.
+    REDIS_DATA:
+      label: Redis data
+      help: Keep this folder on This host and back it up with the app stopped.
     DATA:
       label: CRM attachments
       help: Managed directory mounted at /app/packages/twenty-server/.local-storage. Choose storage writable
@@ -55,8 +64,8 @@ services:
       SERVER_URL: ${PUBLIC_URL}
       APP_SECRET: ${APP_SECRET}
       ENCRYPTION_KEY: ${ENCRYPTION_KEY}
-      PG_DATABASE_URL: ${DATABASE_URL}
-      REDIS_URL: ${REDIS_URL}
+      PG_DATABASE_URL: postgres://twenty:${DB_PASSWORD}@postgres:5432/twenty
+      REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379
       STORAGE_TYPE: local
       TELEMETRY_ENABLED: 'false'
     deploy:
@@ -67,8 +76,8 @@ services:
       SERVER_URL: ${PUBLIC_URL}
       APP_SECRET: ${APP_SECRET}
       ENCRYPTION_KEY: ${ENCRYPTION_KEY}
-      PG_DATABASE_URL: ${DATABASE_URL}
-      REDIS_URL: ${REDIS_URL}
+      PG_DATABASE_URL: postgres://twenty:${DB_PASSWORD}@postgres:5432/twenty
+      REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379
       STORAGE_TYPE: local
       TELEMETRY_ENABLED: 'false'
       DISABLE_DB_MIGRATIONS: 'true'
@@ -80,3 +89,25 @@ services:
     - worker:prod
     volumes:
     - ${DATA}:/app/packages/twenty-server/.local-storage
+  postgres:
+    image: docker.io/library/postgres:18
+    environment:
+      POSTGRES_DB: twenty
+      POSTGRES_USER: twenty
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+    volumes:
+    - ${DB_DATA}:/var/lib/postgresql
+    deploy:
+      replicas: 1
+  redis:
+    image: docker.io/library/redis:8
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+    command:
+    - sh
+    - -ec
+    - exec docker-entrypoint.sh redis-server --appendonly yes --requirepass "$$REDIS_PASSWORD" --maxmemory-policy noeviction
+    volumes:
+    - ${REDIS_DATA}:/data
+    deploy:
+      replicas: 1

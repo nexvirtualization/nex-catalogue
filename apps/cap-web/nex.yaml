@@ -2,15 +2,17 @@
 x-nex:
   name: Cap
   summary: Share and manage screen recordings
-  description: Provision MySQL 8 (not MariaDB) and S3-compatible storage with a browser-reachable
-    endpoint. Configure the Cap client with your deployed HTTPS URL.
+  description: Includes its own MySQL 8 database, media server and Garage object storage. One HTTP endpoint
+    serves the app and, under /cap-media/, the signed recording URLs browsers and the Cap client use, so
+    your reverse proxy must pass the original Host header. Configure the Cap client with your deployed
+    HTTPS URL.
   category: media
   website: https://cap.so/
   source: https://github.com/CapSoftware/Cap
   docs: https://cap.so/docs/self-hosting
   primary_service: cap-web
-  post_install: Provision MySQL 8 (not MariaDB) and S3-compatible storage with a browser-reachable
-    endpoint. Configure the Cap client with your deployed HTTPS URL.
+  post_install: Configure the Cap client with your deployed HTTPS URL. Keep the original Host header when
+    proxying to this app, or recording uploads and playback fail their signature check.
   license: AGPL-3.0 core; MIT capture libraries
   architectures:
   - amd64
@@ -18,14 +20,15 @@ x-nex:
   web:
     port: 3000
   options:
-    DATABASE_URL:
-      label: Database url
-      help: MySQL 8 connection URL, for example mysql://user:password@host:3306/cap. MariaDB is not supported,
-        because Cap's migrations fail on it. Percent-encode special characters in credentials.
+    DB_PASSWORD:
+      label: Database password
       type: password
+      generate: {format: alnum, length: 32}
+      help: Use Generate. Password of the bundled MySQL account. Letters and digits only.
     PUBLIC_URL:
       label: Public url
-      help: Full browser-facing URL, including scheme and any nonstandard port.
+      help: Full browser-facing URL with scheme and any nonstandard port, without a path, for example
+        https://cap.example.com.
     ENCRYPTION_KEY:
       label: Encryption key
       help: Use Generate, which makes 64 hexadecimal characters. If Generate gives letters and digits only
@@ -34,51 +37,194 @@ x-nex:
       generate: {format: hex, length: 64}
     AUTH_SECRET:
       label: Auth secret
-      help: Use the credential or secret required by the upstream configuration.
+      help: Use Generate. Signs sign-in sessions.
       type: password
-    S3_ACCESS_KEY:
-      label: S3 access key
-      help: Use the credential or secret required by the upstream configuration.
+      generate: {format: hex, length: 64}
+    MEDIA_SECRET:
+      label: Media server secret
+      help: Use Generate. Shared by the app and its bundled media server.
       type: password
-    S3_SECRET_KEY:
-      label: S3 secret key
-      help: Use the credential or secret required by the upstream configuration.
+      generate: {format: hex, length: 64}
+    S3_KEY_ID:
+      label: Storage access key ID
+      help: Use Generate. The bundled Garage store imports this key on first start.
       type: password
-    S3_BUCKET:
-      label: S3 bucket
-      help: Name of an existing bucket for recordings.
-    S3_REGION:
-      label: S3 region
-      help: Region of the bucket, for example us-east-1.
-    S3_PUBLIC_ENDPOINT:
-      label: S3 public endpoint
-      help: URL browsers use to reach the S3-compatible service.
-    S3_INTERNAL_ENDPOINT:
-      label: S3 internal endpoint
-      help: URL Cap uses to reach the S3-compatible service from inside Nex, for example http://minio:9000.
+      generate: {format: hex, length: 24, prefix: GK}
+    S3_KEY_SECRET:
+      label: Storage secret key
+      help: Use Generate. Secret for the bundled Garage access key.
+      type: password
+      generate: {format: hex, length: 64}
     PORT:
       label: HTTP port
       help: The app listens on TCP port 3000 on its default Docker network. Nex does not publish it on host
         addresses.
+    DB_DATA:
+      label: MySQL data
+      help: Keep this folder on This host and back it up with the app stopped.
+    S3_DATA:
+      label: Recording storage
+      help: Holds the bundled Garage configuration, metadata and recordings. Keep this folder on This host and
+        back it up with MySQL data, with the app stopped.
 services:
+  # Front door: recordings under /cap-media/ go to Garage with the browser's Host header intact, so the
+  # signed URLs Cap issues for PUBLIC_URL verify; everything else goes to the Cap web app.
   cap-web:
-    image: ghcr.io/capsoftware/cap-web:latest
+    image: docker.io/library/caddy:latest
+    entrypoint: [/bin/sh, -ec]
+    command:
+    - |
+      caddy run --config - --adapter caddyfile <<'CADDYFILE'
+      {
+        auto_https off
+        admin off
+        servers {
+          trusted_proxies static private_ranges
+        }
+      }
+      :3000 {
+        @storage path /cap-media /cap-media/*
+        handle @storage {
+          reverse_proxy garage:3900
+        }
+        handle {
+          reverse_proxy web:3000
+        }
+      }
+      CADDYFILE
     ports:
     - ${PORT:-3000}:3000/tcp
+    deploy:
+      replicas: 1
+  web:
+    image: ghcr.io/capsoftware/cap-web:latest
     environment:
-      DATABASE_URL: ${DATABASE_URL}
+      DATABASE_URL: mysql://cap_web:${DB_PASSWORD}@mysql:3306/cap_web
       WEB_URL: ${PUBLIC_URL}
       NEXTAUTH_URL: ${PUBLIC_URL}
       DATABASE_ENCRYPTION_KEY: ${ENCRYPTION_KEY}
       NEXTAUTH_SECRET: ${AUTH_SECRET}
-      CAP_AWS_ACCESS_KEY: ${S3_ACCESS_KEY}
-      CAP_AWS_SECRET_KEY: ${S3_SECRET_KEY}
-      CAP_AWS_BUCKET: ${S3_BUCKET}
-      CAP_AWS_REGION: ${S3_REGION}
-      S3_PUBLIC_ENDPOINT: ${S3_PUBLIC_ENDPOINT}
-      S3_INTERNAL_ENDPOINT: ${S3_INTERNAL_ENDPOINT}
-      CAP_AWS_ENDPOINT: ${S3_INTERNAL_ENDPOINT}
+      CAP_AWS_ACCESS_KEY: ${S3_KEY_ID}
+      CAP_AWS_SECRET_KEY: ${S3_KEY_SECRET}
+      CAP_AWS_BUCKET: cap-media
+      CAP_AWS_REGION: us-east-1
+      S3_PUBLIC_ENDPOINT: ${PUBLIC_URL}
+      S3_INTERNAL_ENDPOINT: http://garage:3900
+      CAP_AWS_ENDPOINT: http://garage:3900
       S3_PATH_STYLE: 'true'
+      MEDIA_SERVER_URL: http://media-server:3456
+      MEDIA_SERVER_WEBHOOK_SECRET: ${MEDIA_SECRET}
+      MEDIA_SERVER_WEBHOOK_URL: http://web:3000
       NEXT_RUNTIME: nodejs
+    deploy:
+      replicas: 1
+  media-server:
+    image: ghcr.io/capsoftware/cap-media-server:latest
+    environment:
+      PORT: '3456'
+      MEDIA_SERVER_WEBHOOK_SECRET: ${MEDIA_SECRET}
+    deploy:
+      replicas: 1
+  mysql:
+    image: docker.io/library/mysql:8.4
+    command:
+    - --max_connections=1000
+    - --mysql-native-password=ON
+    - --authentication-policy=mysql_native_password
+    - --character-set-server=utf8mb4
+    - --collation-server=utf8mb4_unicode_ci
+    environment:
+      MYSQL_DATABASE: cap_web
+      MYSQL_USER: cap_web
+      MYSQL_PASSWORD: ${DB_PASSWORD}
+      MYSQL_RANDOM_ROOT_PASSWORD: '1'
+    volumes:
+    - ${DB_DATA}:/var/lib/mysql
+    deploy:
+      replicas: 1
+  garage:
+    image: dxflrs/garage:v2.0.0
+    command:
+    - /garage
+    - -c
+    - /var/lib/garage/garage.toml
+    - server
+    volumes:
+    - ${S3_DATA}:/var/lib/garage
+    deploy:
+      replicas: 1
+  # The Garage image has no shell. This helper writes garage.toml with random cluster and admin secrets on
+  # first start (Garage restarts until it exists), assigns the single-node layout, imports the app's access
+  # key, creates the bucket and grants the key on it, then idles. Every step is safe to repeat.
+  garage-init:
+    image: docker.io/library/busybox:latest
+    environment:
+      S3_KEY_ID: ${S3_KEY_ID}
+      S3_KEY_SECRET: ${S3_KEY_SECRET}
+      S3_BUCKETS: cap-media
+    command:
+    - /bin/sh
+    - -ec
+    - |
+      cfg=/var/lib/garage/garage.toml
+      if [ ! -s "$$cfg" ]; then
+        hex() { head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n'; }
+        cat > "$$cfg.tmp" <<TOML
+      metadata_dir = "/var/lib/garage/meta"
+      data_dir = "/var/lib/garage/data"
+      db_engine = "lmdb"
+      replication_factor = 1
+      rpc_bind_addr = "127.0.0.1:3901"
+      rpc_public_addr = "127.0.0.1:3901"
+      rpc_secret = "$$(hex)"
+
+      [s3_api]
+      s3_region = "us-east-1"
+      api_bind_addr = "[::]:3900"
+
+      [admin]
+      api_bind_addr = "[::]:3903"
+      admin_token = "$$(hex)"
+      metrics_token = "$$(hex)"
+      TOML
+        mv "$$cfg.tmp" "$$cfg"
+      fi
+      token=$$(sed -n 's/^admin_token = "\(.*\)"$$/\1/p' "$$cfg")
+      api() {
+        endpoint=$$1
+        shift
+        wget -q -T 10 -O /tmp/garage.json --header "Authorization: Bearer $$token" \
+          --header 'Content-Type: application/json' "$$@" "http://garage:3903/v2/$$endpoint" &&
+          tr -d ' \n\t' < /tmp/garage.json
+      }
+      first_id() { grep -o '"id":"[0-9a-f]*"' | head -n 1 | cut -d '"' -f 4; }
+      bootstrap() {
+        layout=$$(api GetClusterLayout) || return 1
+        case $$layout in
+        *'"roles":[]'*)
+          node=$$(api GetClusterStatus | first_id)
+          version=$$(printf '%s' "$$layout" | grep -o '"version":[0-9]*' | head -n 1 | cut -d : -f 2)
+          [ -n "$$node" ] && [ -n "$$version" ] || return 1
+          api UpdateClusterLayout --post-data \
+            "{\"roles\":[{\"id\":\"$$node\",\"zone\":\"dc1\",\"capacity\":1000000000000,\"tags\":[]}]}" >/dev/null || return 1
+          api ApplyClusterLayout --post-data "{\"version\":$$((version + 1))}" >/dev/null || return 1
+          ;;
+        esac
+        api "GetKeyInfo?id=$$S3_KEY_ID" >/dev/null 2>&1 || api ImportKey --post-data \
+          "{\"accessKeyId\":\"$$S3_KEY_ID\",\"secretAccessKey\":\"$$S3_KEY_SECRET\",\"name\":\"cap\"}" >/dev/null || return 1
+        for bucket in $$S3_BUCKETS; do
+          info=$$(api "GetBucketInfo?globalAlias=$$bucket" 2>/dev/null ||
+            api CreateBucket --post-data "{\"globalAlias\":\"$$bucket\"}") || return 1
+          id=$$(printf '%s' "$$info" | first_id)
+          [ -n "$$id" ] || return 1
+          api AllowBucketKey --post-data \
+            "{\"bucketId\":\"$$id\",\"accessKeyId\":\"$$S3_KEY_ID\",\"permissions\":{\"read\":true,\"write\":true,\"owner\":true}}" >/dev/null || return 1
+        done
+      }
+      until bootstrap; do sleep 5; done
+      echo 'Garage storage is ready.'
+      exec sleep infinity
+    volumes:
+    - ${S3_DATA}:/var/lib/garage
     deploy:
       replicas: 1

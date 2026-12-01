@@ -2,28 +2,22 @@
 x-nex:
   name: Listmonk
   summary: High performance newsletter and mailing list manager with a modern dashboard
-  description: High performance newsletter and mailing list manager with a modern dashboard.
+  description: High performance newsletter and mailing list manager with a modern dashboard. Includes its own
+    PostgreSQL database.
   category: communication
   source: https://github.com/knadh/listmonk
   website: https://listmonk.app/
   docs: https://listmonk.app/docs/installation/
   primary_service: listmonk
   options:
-    DB_HOST:
-      label: Db host
-      help: Use the database app’s Nex connection name on the shared application network.
-    DB_PORT:
-      label: Db port
-    DB_USER:
-      label: Db user
     DB_PASSWORD:
-      label: Db password
+      label: Database password
       type: password
-      help: Use a unique value and keep it with the application backups.
-    DB_NAME:
-      label: Db name
-    DB_SSLMODE:
-      label: Db sslmode
+      generate: {format: alnum, length: 32}
+      help: Use Generate. Password of the bundled PostgreSQL account. Letters and digits only.
+    DB_DATA:
+      label: PostgreSQL data
+      help: Keep this folder on This host and back it up with the app stopped.
     UPLOADS:
       label: Uploads folder
       help: Choose the Nex-managed folder mounted at /listmonk/uploads.
@@ -31,8 +25,8 @@ x-nex:
       label: Port 9000/tcp
       help: The app listens on TCP port 9000 on its default Docker network. Nex does not publish it on host
         addresses.
-  post_install: Provision an empty PostgreSQL database and a role with schema privileges before installing.
-    Open the setup page to create the super administrator and configure the SMTP relay.
+  post_install: Includes its own PostgreSQL database. Open the setup page to create the super administrator
+    and configure the SMTP relay.
   web:
     port: 9000
 services:
@@ -42,12 +36,12 @@ services:
       replicas: 1
     environment:
       LISTMONK_app__address: 0.0.0.0:9000
-      LISTMONK_db__host: ${DB_HOST}
-      LISTMONK_db__port: ${DB_PORT:-5432}
-      LISTMONK_db__user: ${DB_USER}
+      LISTMONK_db__host: postgres
+      LISTMONK_db__port: '5432'
+      LISTMONK_db__user: listmonk
       LISTMONK_db__password: ${DB_PASSWORD}
-      LISTMONK_db__database: ${DB_NAME:-listmonk}
-      LISTMONK_db__ssl_mode: ${DB_SSLMODE:-disable}
+      LISTMONK_db__database: listmonk
+      LISTMONK_db__ssl_mode: disable
     volumes:
     - ${UPLOADS}:/listmonk/uploads
     ports:
@@ -55,5 +49,16 @@ services:
     command:
     - sh
     - -ec
-    - ./listmonk --install --idempotent --yes --config "" && ./listmonk --upgrade --yes --config "" && exec
-      ./listmonk --config ""
+    - |-
+      until nc -z postgres 5432; do sleep 1; done
+      ./listmonk --install --idempotent --yes --config "" && ./listmonk --upgrade --yes --config "" && exec ./listmonk --config ""
+  postgres:
+    image: docker.io/library/postgres:18
+    environment:
+      POSTGRES_DB: listmonk
+      POSTGRES_USER: listmonk
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+    volumes:
+    - ${DB_DATA}:/var/lib/postgresql
+    deploy:
+      replicas: 1

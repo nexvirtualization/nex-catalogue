@@ -2,15 +2,15 @@
 x-nex:
   name: Akaunting
   summary: Manage invoices, business accounts and expenses
-  description: Prepare MariaDB and enter your initial company and administrator information. Enable setup
-    for a fresh install and disable it after completing onboarding.
+  description: Includes its own MariaDB database. Enter your initial company and administrator information.
+    Enable setup for a fresh install and disable it after completing onboarding.
   category: finance
   website: https://akaunting.com/
   source: https://github.com/akaunting/akaunting
   docs: https://github.com/akaunting/docker
   primary_service: akaunting
-  post_install: Prepare MariaDB and enter your initial company and administrator information. Enable setup
-    for a fresh install and disable it after completing onboarding.
+  post_install: Sign in with the administrator email and password you entered. Disable setup after completing
+    onboarding.
   license: BUSL-1.1
   architectures:
   - amd64
@@ -24,22 +24,11 @@ x-nex:
     PUBLIC_URL:
       label: Public url
       help: Full browser-facing URL, including scheme and any nonstandard port.
-    DB_HOST:
-      label: Db host
-      help: Hostname or Nex connection name of the database service.
-    DB_PORT:
-      label: Db port
-      help: Enter the deployment value described in the upstream setup guide.
-    DB_NAME:
-      label: Db name
-      help: Enter the deployment value described in the upstream setup guide.
-    DB_USER:
-      label: Db user
-      help: Enter the deployment value described in the upstream setup guide.
     DB_PASSWORD:
-      label: Db password
-      help: Use the credential or secret required by the upstream configuration.
+      label: Database password
       type: password
+      generate: {format: alnum, length: 32}
+      help: Use Generate. Password of the bundled MariaDB account. Letters and digits only.
     COMPANY_NAME:
       label: Company name
       help: Enter the deployment value described in the upstream setup guide.
@@ -60,6 +49,9 @@ x-nex:
     DATA:
       label: Akaunting configuration and files
       help: Managed directory mounted at /var/www/html. Choose storage writable by the application.
+    DB_DATA:
+      label: MariaDB data
+      help: Keep this folder on This host and back it up with the app stopped.
 services:
   akaunting:
     image: docker.io/akaunting/akaunting:latest
@@ -71,14 +63,26 @@ services:
       AKAUNTING_SETUP: ${INSTALL_SETUP:-true}
       APP_URL: ${PUBLIC_URL}
       LOCALE: en-US
-      DB_HOST: ${DB_HOST}
-      DB_PORT: ${DB_PORT:-3306}
-      DB_NAME: ${DB_NAME:-akaunting}
-      DB_USERNAME: ${DB_USER}
+      AKAUNTING_SETUP_TIMEOUT: '300'
+      DB_HOST: mariadb
+      DB_PORT: '3306'
+      DB_NAME: akaunting
+      DB_USERNAME: akaunting
       DB_PASSWORD: ${DB_PASSWORD}
       COMPANY_NAME: ${COMPANY_NAME}
       COMPANY_EMAIL: ${COMPANY_EMAIL}
       ADMIN_EMAIL: ${ADMIN_EMAIL}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD}
+    deploy:
+      replicas: 1
+  mariadb:
+    image: docker.io/library/mariadb:11.8
+    environment:
+      MARIADB_DATABASE: akaunting
+      MARIADB_USER: akaunting
+      MARIADB_PASSWORD: ${DB_PASSWORD}
+      MARIADB_RANDOM_ROOT_PASSWORD: '1'
+    volumes:
+    - ${DB_DATA}:/var/lib/mysql
     deploy:
       replicas: 1

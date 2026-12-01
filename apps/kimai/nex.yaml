@@ -2,15 +2,13 @@
 x-nex:
   name: Kimai
   summary: Track staff time and billing in Kimai
-  description: Provision a MySQL database and supply its complete connection URL. Finish setup using the
-    configured administrator.
+  description: Includes its own MySQL database. Finish setup using the configured administrator.
   category: productivity
   website: https://www.kimai.org/
   source: https://github.com/kimai/kimai
   docs: https://www.kimai.org/documentation/docker.html
   primary_service: kimai
-  post_install: Provision a MySQL database and supply its complete connection URL. Finish setup using the
-    configured administrator.
+  post_install: Finish setup using the configured administrator.
   license: AGPL-3.0
   architectures:
   - amd64
@@ -18,10 +16,11 @@ x-nex:
   web:
     port: 8001
   options:
-    DATABASE_URL:
-      label: Database url
-      help: Connection URL for the database. Percent-encode special characters in credentials.
+    DB_PASSWORD:
+      label: Database password
       type: password
+      generate: {format: alnum, length: 32}
+      help: Use Generate. Password of the bundled MySQL account. Letters and digits only.
     APP_SECRET:
       label: App secret
       help: Use the credential or secret required by the upstream configuration.
@@ -43,6 +42,9 @@ x-nex:
     DATA:
       label: Kimai data
       help: Managed directory mounted at /opt/kimai/var/data. Choose storage writable by the application.
+    DB_DATA:
+      label: MySQL data
+      help: Keep this folder on This host and back it up with the app stopped.
 services:
   kimai:
     image: docker.io/kimai/kimai2:2.72.0
@@ -51,10 +53,21 @@ services:
     volumes:
     - ${DATA}:/opt/kimai/var/data
     environment:
-      DATABASE_URL: ${DATABASE_URL}
+      DATABASE_URL: mysql://kimai:${DB_PASSWORD}@mysql:3306/kimai?charset=utf8mb4
       APP_SECRET: ${APP_SECRET}
       ADMINMAIL: ${ADMIN_EMAIL}
       ADMINPASS: ${ADMIN_PASSWORD}
       TRUSTED_HOSTS: ${TRUSTED_HOSTS}
+    deploy:
+      replicas: 1
+  mysql:
+    image: docker.io/library/mysql:8.4
+    environment:
+      MYSQL_DATABASE: kimai
+      MYSQL_USER: kimai
+      MYSQL_PASSWORD: ${DB_PASSWORD}
+      MYSQL_RANDOM_ROOT_PASSWORD: 'yes'
+    volumes:
+    - ${DB_DATA}:/var/lib/mysql
     deploy:
       replicas: 1

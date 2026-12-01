@@ -2,15 +2,14 @@
 x-nex:
   name: Strapi
   summary: Create and publish structured content in Strapi
-  description: Create an empty PostgreSQL database and dedicated role. Back up the database, content configuration
-    and uploads together.
+  description: Includes its own PostgreSQL database. Back up the database, content configuration and uploads
+    together.
   category: development
   website: https://strapi.io/
   source: https://github.com/strapi/strapi
   docs: https://github.com/elestio-examples/strapi
   primary_service: strapi
-  post_install: Create an empty PostgreSQL database and dedicated role. Back up the database, content configuration
-    and uploads together.
+  post_install: Back up the database, content configuration and uploads together.
   license: MIT Expat core; enterprise features separately licensed
   architectures:
   - amd64
@@ -18,22 +17,11 @@ x-nex:
   web:
     port: 1337
   options:
-    DB_HOST:
-      label: Db host
-      help: Hostname or Nex connection name of the database service.
-    DB_PORT:
-      label: Db port
-      help: Enter the deployment value described in the upstream setup guide.
-    DB_NAME:
-      label: Db name
-      help: Enter the deployment value described in the upstream setup guide.
-    DB_USER:
-      label: Db user
-      help: Enter the deployment value described in the upstream setup guide.
     DB_PASSWORD:
-      label: Db password
-      help: Use the credential or secret required by the upstream configuration.
+      label: Database password
       type: password
+      generate: {format: alnum, length: 32}
+      help: Use Generate. Password of the bundled PostgreSQL account. Letters and digits only.
     JWT_SECRET:
       label: Jwt secret
       help: Use the credential or secret required by the upstream configuration.
@@ -59,6 +47,9 @@ x-nex:
     MEDIA:
       label: Uploaded media
       help: Managed directory mounted at /opt/app/public/uploads. Choose storage writable by the application.
+    DB_DATA:
+      label: PostgreSQL data
+      help: Keep this folder on This host and back it up with the app stopped.
 services:
   strapi:
     image: docker.io/elestio/strapi-production:v5.33.0
@@ -72,13 +63,23 @@ services:
       NODE_ENV: production
       STRAPI_TELEMETRY_DISABLED: 'true'
       DATABASE_CLIENT: postgres
-      DATABASE_HOST: ${DB_HOST}
-      DATABASE_PORT: ${DB_PORT:-5432}
-      DATABASE_NAME: ${DB_NAME:-strapi}
-      DATABASE_USERNAME: ${DB_USER}
+      DATABASE_HOST: postgres
+      DATABASE_PORT: '5432'
+      DATABASE_NAME: strapi
+      DATABASE_USERNAME: strapi
       DATABASE_PASSWORD: ${DB_PASSWORD}
       JWT_SECRET: ${JWT_SECRET}
       ADMIN_JWT_SECRET: ${ADMIN_JWT_SECRET}
       APP_KEYS: ${APP_KEYS}
+    deploy:
+      replicas: 1
+  postgres:
+    image: docker.io/library/postgres:18
+    environment:
+      POSTGRES_DB: strapi
+      POSTGRES_USER: strapi
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+    volumes:
+    - ${DB_DATA}:/var/lib/postgresql
     deploy:
       replicas: 1

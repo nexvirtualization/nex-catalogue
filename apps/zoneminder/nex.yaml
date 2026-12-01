@@ -67,7 +67,7 @@ services:
     deploy:
       replicas: 1
   db:
-    image: docker.io/library/mariadb:latest
+    image: docker.io/library/mariadb:11.8
     environment:
       MARIADB_ROOT_PASSWORD: ${DB_ROOT_PASSWORD}
       MARIADB_DATABASE: zm

@@ -38,6 +38,6 @@ services:
     deploy:
       replicas: 1
   broker:
-    image: docker.io/valkey/valkey:latest
+    image: docker.io/valkey/valkey:9
     deploy:
       replicas: 1

@@ -2,15 +2,15 @@
 x-nex:
   name: OpenSign
   summary: Sign and manage documents with OpenSign
-  description: Provision MongoDB, SMTP, and a document-signing certificate in PKCS#12 format. Use HTTPS,
-    fill in the signing certificate and passphrase, and set up the initial account.
+  description: Includes its own MongoDB database. Provide SMTP and a document-signing certificate in PKCS#12
+    format. Use HTTPS, fill in the signing certificate and passphrase, and set up the initial account.
   category: documents
   website: https://www.opensignlabs.com
   source: https://github.com/opensignlabs/opensign
   docs: https://github.com/opensignlabs/opensign/blob/main/docker-compose.yml
   primary_service: opensign
-  post_install: Provision MongoDB, SMTP, and a document-signing certificate in PKCS#12 format. Use HTTPS,
-    fill in the signing certificate and passphrase, and set up the initial account.
+  post_install: Provide SMTP and a document-signing certificate in PKCS#12 format. Use HTTPS, fill in the
+    signing certificate and passphrase, and set up the initial account.
   license: AGPL-3.0
   architectures:
   - amd64
@@ -28,10 +28,11 @@ x-nex:
       label: Master key
       help: Use the credential or secret required by the upstream configuration.
       type: password
-    MONGO_URI:
-      label: Mongo uri
-      help: Use the credential or secret required by the upstream configuration.
+    DB_PASSWORD:
+      label: Database password
       type: password
+      generate: {format: alnum, length: 32}
+      help: Use Generate. Password of the bundled MongoDB account. Letters and digits only.
     SMTP_HOST:
       label: Smtp host
       help: Enter the deployment value described in the upstream setup guide.
@@ -60,6 +61,9 @@ x-nex:
     DATA:
       label: Signed documents and files
       help: Managed directory mounted at /usr/src/app/files. Choose storage writable by the application.
+    DB_DATA:
+      label: MongoDB data
+      help: Keep this folder on This host and back it up with the app stopped.
 services:
   opensign:
     image: docker.io/library/caddy:latest
@@ -89,7 +93,7 @@ services:
       PUBLIC_URL: ${PUBLIC_URL}
       APP_ID: ${APP_ID}
       MASTER_KEY: ${MASTER_KEY}
-      MONGODB_URI: ${MONGO_URI}
+      MONGODB_URI: mongodb://opensign:${DB_PASSWORD}@mongo:27017/opensign?authSource=admin
       PARSE_MOUNT: /app
       SERVER_URL: ${PUBLIC_URL}/api/app
       NODE_ENV: production
@@ -111,5 +115,14 @@ services:
       REACT_APP_SERVERURL: ${PUBLIC_URL}/api/app
       REACT_APP_APPID: ${APP_ID}
       PUBLIC_URL: ${PUBLIC_URL}
+    deploy:
+      replicas: 1
+  mongo:
+    image: docker.io/library/mongo:8
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: opensign
+      MONGO_INITDB_ROOT_PASSWORD: ${DB_PASSWORD}
+    volumes:
+    - ${DB_DATA}:/data/db
     deploy:
       replicas: 1

@@ -10,29 +10,25 @@ x-nex:
   docs: https://v4-docs.chevereto.com/guides/docker/
   primary_service: chevereto
   options:
-    DB_HOST:
-      label: Db host
-    DB_PORT:
-      label: Db port
-    DB_USER:
-      label: Db user
     DB_PASSWORD:
-      label: Db password
+      label: Database password
       type: password
-      help: Use a unique value and keep it with the application backups.
-    DB_NAME:
-      label: Db name
+      generate: {format: alnum, length: 32}
+      help: Use Generate. Password of the bundled MariaDB account. Letters and digits only.
     PUBLIC_HOST:
       label: Public host
       help: Host name browsers use to reach Chevereto, without a scheme, for example images.example.com.
     IMAGES:
       label: Images folder
       help: Choose the Nex-managed folder mounted at /var/www/html/images.
+    DB_DATA:
+      label: MariaDB data
+      help: Keep this folder on This host and back it up with the app stopped.
     PORT:
       label: Web port
       help: The app listens on TCP port 8080 on its default Docker network. Nex does not publish it on host
         addresses.
-  post_install: Provision an empty MySQL database, configure the client-facing hostname, then complete the web
+  post_install: Includes its own MariaDB database. Configure the client-facing hostname, then complete the web
     installer. Chevereto edition and feature availability depend on its license.
   web:
     port: 8080
@@ -42,11 +38,11 @@ services:
     deploy:
       replicas: 1
     environment:
-      CHEVERETO_DB_HOST: ${DB_HOST}
-      CHEVERETO_DB_PORT: ${DB_PORT:-3306}
-      CHEVERETO_DB_USER: ${DB_USER}
+      CHEVERETO_DB_HOST: mariadb
+      CHEVERETO_DB_PORT: '3306'
+      CHEVERETO_DB_USER: chevereto
       CHEVERETO_DB_PASS: ${DB_PASSWORD}
-      CHEVERETO_DB_NAME: ${DB_NAME:-chevereto}
+      CHEVERETO_DB_NAME: chevereto
       CHEVERETO_HOSTNAME: ${PUBLIC_HOST}
     volumes:
     - ${IMAGES}:/var/www/html/images
@@ -63,5 +59,16 @@ services:
       exec tail -f /dev/null
     volumes:
     - ${IMAGES}:/images
+    deploy:
+      replicas: 1
+  mariadb:
+    image: docker.io/library/mariadb:11.8
+    environment:
+      MARIADB_DATABASE: chevereto
+      MARIADB_USER: chevereto
+      MARIADB_PASSWORD: ${DB_PASSWORD}
+      MARIADB_RANDOM_ROOT_PASSWORD: '1'
+    volumes:
+    - ${DB_DATA}:/var/lib/mysql
     deploy:
       replicas: 1

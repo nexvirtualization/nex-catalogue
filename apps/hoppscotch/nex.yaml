@@ -2,7 +2,7 @@
 x-nex:
   name: Hoppscotch Community Edition
   summary: Design and share API requests in Hoppscotch
-  description: Prepare PostgreSQL first; the database schema is applied on every start. Use the configured
+  description: Includes its own PostgreSQL database; the schema is applied on every start. Use the configured
     HTTPS origin and the administration endpoint for setup.
   category: development
   website: https://hoppscotch.io
@@ -17,10 +17,11 @@ x-nex:
   web:
     port: 80
   options:
-    DATABASE_URL:
-      label: Database url
-      help: Connection URL for the database. Percent-encode special characters in credentials.
+    DB_PASSWORD:
+      label: Database password
       type: password
+      generate: {format: alnum, length: 32}
+      help: Use Generate. Password of the bundled PostgreSQL account. Letters and digits only.
     PUBLIC_URL:
       label: Public url
       help: Full browser-facing URL, including scheme and any nonstandard port.
@@ -46,6 +47,9 @@ x-nex:
     FROM_EMAIL:
       label: From email
       help: Enter the deployment value described in the upstream setup guide.
+    DB_DATA:
+      label: PostgreSQL data
+      help: Keep this folder on This host and back it up with the app stopped.
     PORT:
       label: HTTP port
       help: The app listens on TCP port 80 on its default Docker network. Nex does not publish it on host
@@ -63,7 +67,7 @@ services:
       export DATA_ENCRYPTION_KEY="$$ENCRYPTION_KEY"
       ./node_modules/.bin/prisma migrate deploy && exec node /usr/src/app/aio_run.mjs
     environment:
-      DATABASE_URL: ${DATABASE_URL}
+      DATABASE_URL: postgresql://hoppscotch:${DB_PASSWORD}@postgres:5432/hoppscotch
       VITE_BASE_URL: ${PUBLIC_URL}
       VITE_ALLOWED_AUTH_PROVIDERS: EMAIL
       JWT_SECRET: ${JWT_SECRET}
@@ -78,5 +82,15 @@ services:
       WHITELISTED_ORIGINS: ${PUBLIC_URL}
       MAILER_SMTP_URL: ${SMTP_URL}
       MAILER_ADDRESS_FROM: ${FROM_EMAIL}
+    deploy:
+      replicas: 1
+  postgres:
+    image: docker.io/library/postgres:18
+    environment:
+      POSTGRES_DB: hoppscotch
+      POSTGRES_USER: hoppscotch
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+    volumes:
+    - ${DB_DATA}:/var/lib/postgresql
     deploy:
       replicas: 1

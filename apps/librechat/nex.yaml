@@ -2,8 +2,8 @@
 x-nex:
   name: LibreChat
   summary: Use multiple chat providers from one private workspace
-  description: Provision MongoDB and configure your own model API settings. Create your first account
-    privately before sharing the workspace.
+  description: Includes its own MongoDB database. Configure your own model API settings. Create your first
+    account privately before sharing the workspace.
   category: ai
   website: https://github.com/LibreChat-AI/LibreChat
   source: https://github.com/LibreChat-AI/LibreChat
@@ -13,10 +13,11 @@ x-nex:
   web:
     port: 3080
   options:
-    MONGO_URI:
-      label: MongoDB connection URL
+    DB_PASSWORD:
+      label: Database password
       type: password
-      help: Supply a full URL for the prepared MongoDB database.
+      generate: {format: alnum, length: 32}
+      help: Use Generate. Password of the bundled MongoDB account. Letters and digits only.
     JWT_SECRET:
       label: Application signing secret
       type: password
@@ -53,6 +54,9 @@ x-nex:
       label: Web port
       help: The app listens on TCP port 3080 on its default Docker network. Nex does not publish it on host
         addresses.
+    DB_DATA:
+      label: MongoDB data
+      help: Keep this folder on This host and back it up with the app stopped.
 services:
   librechat:
     image: ghcr.io/danny-avila/librechat:latest
@@ -61,7 +65,7 @@ services:
       PORT: '3080'
       SEARCH: 'false'
       DOMAIN_SERVER: ${PUBLIC_URL}
-      MONGO_URI: ${MONGO_URI}
+      MONGO_URI: mongodb://librechat:${DB_PASSWORD}@mongo:27017/librechat?authSource=admin
       JWT_SECRET: ${JWT_SECRET}
       JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET}
       CREDS_KEY: ${CREDS_KEY}
@@ -73,5 +77,14 @@ services:
     - ${LOGS}:/app/api/logs
     ports:
     - ${PORT:-3080}:3080/tcp
+    deploy:
+      replicas: 1
+  mongo:
+    image: docker.io/library/mongo:8
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: librechat
+      MONGO_INITDB_ROOT_PASSWORD: ${DB_PASSWORD}
+    volumes:
+    - ${DB_DATA}:/data/db
     deploy:
       replicas: 1

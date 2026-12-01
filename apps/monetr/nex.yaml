@@ -2,15 +2,14 @@
 x-nex:
   name: monetr
   summary: Plan budgets and track recurring expenses
-  description: Provision PostgreSQL before starting. Create your own account on a trusted network before
+  description: Includes its own PostgreSQL database. Create your own account on a trusted network before
     accepting other users.
   category: finance
   website: https://monetr.app/
   source: https://github.com/monetr/monetr
   docs: https://monetr.dev/documentation/self-hosting/
   primary_service: monetr
-  post_install: Provision PostgreSQL before starting. Create your own account on a trusted network before
-    accepting other users.
+  post_install: Create your own account on a trusted network before accepting other users.
   license: FSL-1.1-MIT
   architectures:
   - amd64
@@ -18,23 +17,18 @@ x-nex:
   web:
     port: 4000
   options:
-    DB_USER:
-      label: Db user
-      help: Enter the deployment value described in the upstream setup guide.
     DB_PASSWORD:
-      label: Db password
-      help: Use the credential or secret required by the upstream configuration.
+      label: Database password
       type: password
-    DB_NAME:
-      label: Db name
-      help: Enter the deployment value described in the upstream setup guide.
-    DB_HOST:
-      label: Db host
-      help: Hostname or Nex connection name of the database service.
+      generate: {format: alnum, length: 32}
+      help: Use Generate. Password of the bundled PostgreSQL account. Letters and digits only.
     PORT:
       label: HTTP port
       help: The app listens on TCP port 4000 on its default Docker network. Nex does not publish it on host
         addresses.
+    DB_DATA:
+      label: PostgreSQL data
+      help: Keep this folder on This host and back it up with the app stopped.
     DATA:
       label: Configuration and certificates
       help: Managed directory mounted at /etc/monetr. Choose storage writable by the application.
@@ -47,10 +41,11 @@ services:
     - ${DATA}:/etc/monetr
     environment:
       MONETR_ALLOW_SIGN_UP: 'true'
-      MONETR_PG_USERNAME: ${DB_USER}
+      MONETR_PG_USERNAME: monetr
       MONETR_PG_PASSWORD: ${DB_PASSWORD}
-      MONETR_PG_DATABASE: ${DB_NAME:-monetr}
-      MONETR_PG_ADDRESS: ${DB_HOST}
+      MONETR_PG_DATABASE: monetr
+      MONETR_PG_ADDRESS: postgres
+      MONETR_PG_PORT: '5432'
       MONETR_CACHE_KIND: memory
       MONETR_STORAGE_ENABLED: 'true'
       MONETR_STORAGE_PROVIDER: filesystem
@@ -58,5 +53,15 @@ services:
     - serve
     - --migrate
     - --generate-certificates
+    deploy:
+      replicas: 1
+  postgres:
+    image: docker.io/library/postgres:18
+    environment:
+      POSTGRES_DB: monetr
+      POSTGRES_USER: monetr
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+    volumes:
+    - ${DB_DATA}:/var/lib/postgresql
     deploy:
       replicas: 1

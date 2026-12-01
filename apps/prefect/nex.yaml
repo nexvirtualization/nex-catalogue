@@ -2,14 +2,14 @@
 x-nex:
   name: Prefect
   summary: Schedule and observe Prefect workflows
-  description: Provision PostgreSQL and deploy workers connected to this API. Configure basic authentication
+  description: Includes its own PostgreSQL database. Deploy workers connected to this API. Configure basic authentication
     and HTTPS for access.
   category: development
   website: https://www.prefect.io/
   source: https://github.com/PrefectHQ/prefect
   docs: https://docs.prefect.io/v3/how-to-guides/self-hosted/server-cli
   primary_service: prefect
-  post_install: Provision PostgreSQL and deploy workers connected to this API. Configure basic authentication
+  post_install: Deploy workers connected to this API. Configure basic authentication
     and HTTPS for access.
   license: Apache-2.0
   architectures:
@@ -18,10 +18,11 @@ x-nex:
   web:
     port: 4200
   options:
-    DATABASE_URL:
-      label: Database url
-      help: 'PostgreSQL connection URL, for example postgresql://user:password@host:5432/prefect. Prefect connects with its asyncpg driver, so a postgresql:// or postgresql+asyncpg:// scheme both work. Percent-encode special characters in credentials.'
+    DB_PASSWORD:
+      label: Database password
       type: password
+      generate: {format: alnum, length: 32}
+      help: Use Generate. Password of the bundled PostgreSQL account. Letters and digits only.
     AUTH_USER:
       label: Sign-in user
       help: User name for the basic authentication that protects the API and web interface. Leave empty for admin.
@@ -33,6 +34,9 @@ x-nex:
       label: HTTP port
       help: The app listens on TCP port 4200 on its default Docker network. Nex does not publish it on host
         addresses.
+    DB_DATA:
+      label: PostgreSQL data
+      help: Keep this folder on This host and back it up with the app stopped.
 services:
   prefect:
     image: docker.io/prefecthq/prefect:3-latest
@@ -40,17 +44,23 @@ services:
     - ${PORT:-4200}:4200/tcp
     environment:
       PREFECT_SERVER_API_HOST: 0.0.0.0
-      DATABASE_URL: ${DATABASE_URL}
+      PREFECT_API_DATABASE_CONNECTION_URL: postgresql+asyncpg://prefect:${DB_PASSWORD}@postgres:5432/prefect
       PREFECT_SERVER_API_AUTH_STRING: ${AUTH_USER:-admin}:${AUTH_SECRET}
     command:
-    - /bin/sh
-    - -ec
-    - |
-      case "$$DATABASE_URL" in
-        postgresql://*) DATABASE_URL="postgresql+asyncpg://$${DATABASE_URL#postgresql://}" ;;
-        postgres://*) DATABASE_URL="postgresql+asyncpg://$${DATABASE_URL#postgres://}" ;;
-      esac
-      export PREFECT_API_DATABASE_CONNECTION_URL="$$DATABASE_URL"
-      exec prefect server start --host 0.0.0.0
+    - prefect
+    - server
+    - start
+    - --host
+    - 0.0.0.0
+    deploy:
+      replicas: 1
+  postgres:
+    image: docker.io/library/postgres:18
+    environment:
+      POSTGRES_DB: prefect
+      POSTGRES_USER: prefect
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+    volumes:
+    - ${DB_DATA}:/var/lib/postgresql
     deploy:
       replicas: 1

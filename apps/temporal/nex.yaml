@@ -3,37 +3,27 @@ x-nex:
   name: Temporal
   summary: Executes durable application workflows that resume after process, network, and infrastructure failures
   description: Executes durable application workflows that resume after process, network, and infrastructure
-    failures.
+    failures. Includes its own PostgreSQL database, sets up its schemas and registers the default namespace.
   category: development
   source: https://github.com/temporalio/temporal
   website: https://temporal.io/
   docs: https://github.com/temporalio/samples-server/blob/main/compose/docker-compose-postgres.yml
   primary_service: temporal
   options:
-    DB_PORT:
-      label: Db port
-    DB_HOST:
-      label: Db host
-    DB_USER:
-      label: Db user
     DB_PASSWORD:
-      label: Db password
+      label: Database password
       type: password
-      help: Use a unique value and keep it with the application backups.
-    DB_NAME:
-      label: Db name
-    VISIBILITY_DB_NAME:
-      label: Visibility db name
-    CONFIG:
-      label: Config folder
-      help: Choose the Nex-managed folder mounted at /etc/temporal/config/dynamicconfig.
+      generate: {format: alnum, length: 32}
+      help: Use Generate. Password of the bundled PostgreSQL account. Letters and digits only.
     PORT:
       label: Port 7233/tcp
       help: The app listens on TCP port 7233 on its default Docker network. Nex does not publish it on host
         addresses.
-  post_install: Initialize the PostgreSQL workflow and visibility schemas for this server version. Supply a
-    dynamic configuration file named profile.yaml in Configuration before installation. Connect workers on a
-    private Nex network and register a namespace.
+    DB_DATA:
+      label: PostgreSQL data
+      help: Keep this folder on This host and back it up with the app stopped.
+  post_install: Connect workers on a private Nex network to port 7233. The default namespace is registered
+    automatically.
 services:
   temporal:
     image: docker.io/temporalio/server:1.32.2
@@ -41,15 +31,59 @@ services:
       replicas: 1
     environment:
       DB: postgres12
-      DB_PORT: ${DB_PORT:-5432}
-      POSTGRES_SEEDS: ${DB_HOST}
-      POSTGRES_USER: ${DB_USER}
+      DB_PORT: '5432'
+      POSTGRES_SEEDS: postgres
+      POSTGRES_USER: temporal
       POSTGRES_PWD: ${DB_PASSWORD}
-      DBNAME: ${DB_NAME:-temporal}
-      VISIBILITY_DBNAME: ${VISIBILITY_DB_NAME:-temporal_visibility}
+      DBNAME: temporal
+      VISIBILITY_DBNAME: temporal_visibility
       BIND_ON_IP: 0.0.0.0
-      DYNAMIC_CONFIG_FILE_PATH: config/dynamicconfig/profile.yaml
-    volumes:
-    - ${CONFIG}:/etc/temporal/config/dynamicconfig:ro
+      DYNAMIC_CONFIG_FILE_PATH: /tmp/dynamicconfig.yaml
+    # Writes upstream's SQL dynamic config (IDs fit the 255-character SQL columns), then starts the server.
+    entrypoint:
+    - /bin/sh
+    - -ec
+    - |-
+      cat > /tmp/dynamicconfig.yaml <<'EOF'
+      limit.maxIDLength:
+        - value: 255
+          constraints: {}
+      EOF
+      exec /etc/temporal/entrypoint.sh
     ports:
     - ${PORT:-7233}:7233/tcp
+  schema:
+    image: docker.io/temporalio/admin-tools:1.32.2
+    environment:
+      SQL_PASSWORD: ${DB_PASSWORD}
+    # Creates or upgrades both schemas (as upstream's setup-postgres.sh does), registers the default
+    # namespace (as create-namespace.sh does), then stays idle.
+    entrypoint:
+    - /bin/sh
+    - -c
+    - |-
+      sql() { temporal-sql-tool --plugin postgres12 --ep postgres -u temporal -p 5432 "$$@"; }
+      setup() {
+        for db in temporal temporal_visibility; do
+          dir=$$db; [ "$$db" = temporal_visibility ] && dir=visibility
+          sql --db "$$db" create || true
+          sql --db "$$db" setup-schema -v 0.0 || return 1
+          sql --db "$$db" update-schema -d "/etc/temporal/schema/postgresql/v12/$$dir/versioned" || return 1
+        done
+      }
+      until nc -z postgres 5432 && setup; do sleep 5; done
+      ns() { temporal operator namespace "$$@" -n default --address temporal:7233; }
+      until ns describe >/dev/null 2>&1 || ns create; do sleep 5; done
+      while :; do sleep 3600; done
+    deploy:
+      replicas: 1
+  postgres:
+    image: docker.io/library/postgres:18
+    environment:
+      POSTGRES_DB: temporal
+      POSTGRES_USER: temporal
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+    volumes:
+    - ${DB_DATA}:/var/lib/postgresql
+    deploy:
+      replicas: 1

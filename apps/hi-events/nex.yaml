@@ -2,15 +2,15 @@
 x-nex:
   name: Hi.Events
   summary: Manage event listings, tickets and registrations
-  description: Provision PostgreSQL and Redis. Use an HTTPS address for the event page and add payment and
-    email providers before inviting attendees.
+  description: Includes its own PostgreSQL database and Redis queue. Use an HTTPS address for the event page
+    and add payment and email providers before inviting attendees.
   category: productivity
   website: https://hi.events
   source: https://github.com/HiEventsDev/hi.events
   docs: https://hi.events/docs/self-hosting
   primary_service: hi-events
-  post_install: Provision PostgreSQL and Redis. Use an HTTPS address for the event page and add payment and
-    email providers before inviting attendees.
+  post_install: Includes its own PostgreSQL database and Redis queue. Use an HTTPS address for the event page
+    and add payment and email providers before inviting attendees.
   license: AGPL-3.0
   architectures:
   - amd64
@@ -32,20 +32,16 @@ x-nex:
       label: Jwt secret
       help: Use the credential or secret required by the upstream configuration.
       type: password
-    DATABASE_URL:
-      label: Database url
-      help: Connection URL for the database. Percent-encode special characters in credentials.
+    DB_PASSWORD:
+      label: Database password
       type: password
-    REDIS_HOST:
-      label: Redis host
-      help: Enter the deployment value described in the upstream setup guide.
-    REDIS_PORT:
-      label: Redis port
-      help: Enter the deployment value described in the upstream setup guide.
+      generate: {format: alnum, length: 32}
+      help: Use Generate. Password of the bundled PostgreSQL account. Letters and digits only.
     REDIS_PASSWORD:
-      label: Redis password
-      help: Use the credential or secret required by the upstream configuration.
+      label: Queue password
       type: password
+      generate: {format: alnum, length: 32}
+      help: Use Generate. Password of the bundled Redis queue. Letters and digits only.
     PORT:
       label: HTTP port
       help: The app listens on TCP port 80 on its default Docker network. Nex does not publish it on host
@@ -53,6 +49,12 @@ x-nex:
     DATA:
       label: Event uploads
       help: Managed directory mounted at /app/backend/storage/app. Choose storage writable by the application.
+    DB_DATA:
+      label: PostgreSQL data
+      help: Keep this folder on This host and back it up with the app stopped.
+    REDIS_DATA:
+      label: Redis data
+      help: Keep this folder on This host and back it up with the app stopped.
 services:
   hi-events:
     image: docker.io/daveearley/hi.events-all-in-one:v2.2.0
@@ -73,12 +75,34 @@ services:
       JWT_SECRET: ${JWT_SECRET}
       QUEUE_CONNECTION: redis
       DB_CONNECTION: pgsql
-      DATABASE_URL: ${DATABASE_URL}
-      REDIS_HOST: ${REDIS_HOST}
-      REDIS_PORT: ${REDIS_PORT:-6379}
+      DATABASE_URL: postgresql://hi_events:${DB_PASSWORD}@postgres:5432/hi_events
+      REDIS_HOST: redis
+      REDIS_PORT: '6379'
       REDIS_PASSWORD: ${REDIS_PASSWORD}
       MAIL_MAILER: log
       FILESYSTEM_PUBLIC_DISK: public
       FILESYSTEM_PRIVATE_DISK: local
+    deploy:
+      replicas: 1
+  postgres:
+    image: docker.io/library/postgres:18
+    environment:
+      POSTGRES_DB: hi_events
+      POSTGRES_USER: hi_events
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+    volumes:
+    - ${DB_DATA}:/var/lib/postgresql
+    deploy:
+      replicas: 1
+  redis:
+    image: docker.io/library/redis:8
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+    command:
+    - sh
+    - -ec
+    - exec docker-entrypoint.sh redis-server --appendonly yes --requirepass "$$REDIS_PASSWORD"
+    volumes:
+    - ${REDIS_DATA}:/data
     deploy:
       replicas: 1

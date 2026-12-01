@@ -83,7 +83,7 @@ services:
     deploy:
       replicas: 1
   database:
-    image: docker.io/postgis/postgis:latest
+    image: docker.io/postgis/postgis:18-3.7
     environment:
       POSTGRES_USER: adventurelog
       POSTGRES_PASSWORD: ${DB_PASSWORD}

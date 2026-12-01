@@ -26,7 +26,7 @@ x-nex:
         addresses.
 services:
   redis:
-    image: docker.io/library/redis:latest
+    image: docker.io/library/redis:8
     command:
     - redis-server
     - --appendonly

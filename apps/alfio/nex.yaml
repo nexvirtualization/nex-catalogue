@@ -2,9 +2,10 @@
 x-nex:
   name: Alf.io
   summary: Manage event ticket reservations and attendee check-in
-  description: Prepare an empty PostgreSQL 16 database owned by a dedicated login without superuser privileges.
-    Alf.io creates its schema on startup. Retrieve the generated administrator password from the initial
-    logs and sign in as admin at /admin. Terminate HTTPS at your reverse proxy before exposing the application.
+  description: Includes its own PostgreSQL database, owned by a dedicated login without superuser privileges
+    so row security applies. Alf.io creates its schema on startup. Retrieve the generated administrator
+    password from the initial logs and sign in as admin at /admin. Terminate HTTPS at your reverse proxy
+    before exposing the application.
   category: productivity
   website: https://alf.io/
   source: https://github.com/alfio-event/alf.io
@@ -20,22 +21,14 @@ x-nex:
     scheme: http
     port: 8080
   options:
-    DB_HOST:
-      label: Database host
-      help: Hostname of the prepared PostgreSQL 16 server.
-    DB_PORT:
-      label: Database port
-      help: TCP port of the prepared PostgreSQL server.
-    DB_NAME:
-      label: Database name
-      help: Create this database and make the dedicated application login its owner.
-    DB_USER:
-      label: Database user
-      help: Use the database owner role without PostgreSQL superuser privileges.
     DB_PASSWORD:
       label: Database password
-      help: Enter the password for the database owner role.
       type: password
+      generate: {format: alnum, length: 32}
+      help: Use Generate. Password of the bundled PostgreSQL account. Letters and digits only.
+    DB_DATA:
+      label: PostgreSQL data
+      help: Keep this folder on This host and back it up with the app stopped.
     PORT:
       label: Web port
       help: The app listens on TCP port 8080 on its default Docker network. Nex does not publish it on host
@@ -44,13 +37,34 @@ services:
   alfio:
     image: alfio/alf.io:latest
     environment:
-      POSTGRES_PORT_5432_TCP_ADDR: ${DB_HOST}
-      POSTGRES_PORT_5432_TCP_PORT: ${DB_PORT:-5432}
-      POSTGRES_ENV_POSTGRES_DB: ${DB_NAME:-alfio}
-      POSTGRES_ENV_POSTGRES_USERNAME: ${DB_USER}
+      POSTGRES_PORT_5432_TCP_ADDR: postgres
+      POSTGRES_PORT_5432_TCP_PORT: '5432'
+      POSTGRES_ENV_POSTGRES_DB: alfio
+      POSTGRES_ENV_POSTGRES_USERNAME: alfio
       POSTGRES_ENV_POSTGRES_PASSWORD: ${DB_PASSWORD}
       SPRING_PROFILES_ACTIVE: jdbc-session
     ports:
     - ${PORT:-8080}:8080/tcp
+    deploy:
+      replicas: 1
+  # Alf.io must not connect as a superuser, so the first start creates a separate owner role.
+  postgres:
+    image: docker.io/library/postgres:18
+    environment:
+      ALFIO_PASSWORD: ${DB_PASSWORD}
+    command:
+    - sh
+    - -ec
+    - |
+      cat > /docker-entrypoint-initdb.d/alfio.sh <<'EOF'
+      psql -v ON_ERROR_STOP=1 -v pw="$$ALFIO_PASSWORD" --username "$$POSTGRES_USER" <<'SQL'
+      CREATE ROLE alfio LOGIN NOSUPERUSER NOBYPASSRLS PASSWORD :'pw';
+      CREATE DATABASE alfio OWNER alfio;
+      SQL
+      EOF
+      export POSTGRES_PASSWORD="$$(head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n')"
+      exec docker-entrypoint.sh postgres
+    volumes:
+    - ${DB_DATA}:/var/lib/postgresql
     deploy:
       replicas: 1

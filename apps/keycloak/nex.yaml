@@ -2,11 +2,11 @@
 x-nex:
   name: Keycloak
   summary: Single sign-on and identity management backed by PostgreSQL
-  description: OpenID Connect and SAML identity provider running in production mode. All copies use the same
-    external PostgreSQL database for application state and cluster discovery. Start with one copy to bootstrap
+  description: OpenID Connect and SAML identity provider running in production mode. All copies use the bundled
+    PostgreSQL database for application state and cluster discovery. Start with one copy to bootstrap
     the administrator, then increase Copies on the Docker network. Terminate TLS at a reverse proxy. If the
     proxy is on the shared application network, use the app connection name and port 8080. Keep direct HTTP
-    access private. Back up PostgreSQL separately before upgrading.
+    access private. Back up the PostgreSQL data with the app stopped before upgrading.
   category: security
   website: https://www.keycloak.org/
   source: https://github.com/keycloak/keycloak
@@ -27,15 +27,14 @@ x-nex:
     CACHE_BIND_ADDRESS:
       label: Cluster bind address selection
       help: SITE_LOCAL selects a private container address. If the default binds to a network peers cannot reach, select a private overlay explicitly with match-address and a regular expression matching its subnet. Keycloak peers use TCP ports 7800 and 57800 on the overlay.
-    DATABASE_URL:
-      label: PostgreSQL JDBC URL
-      help: Use a dedicated database reachable from all selected hosts, for example jdbc:postgresql://postgres.example.com:5432/keycloak. Include TLS options as required by your database.
-    DATABASE_USER:
-      label: PostgreSQL user
-      help: Database role with permission to create and migrate the Keycloak schema.
-    DATABASE_PASSWORD:
-      label: PostgreSQL password
+    DB_PASSWORD:
+      label: Database password
       type: password
+      generate: {format: alnum, length: 32}
+      help: Use Generate. Password of the bundled PostgreSQL account. Letters and digits only.
+    DB_DATA:
+      label: PostgreSQL data
+      help: Keep this folder on This host and back it up with the app stopped.
     ADMIN_USER:
       label: Initial administrator
       help: Used to create the temporary administrator on first startup. Sign in, create a permanent administrator, then remove the temporary account.
@@ -57,9 +56,9 @@ services:
       KC_PROXY_HEADERS: xforwarded
       KC_PROXY_TRUSTED_ADDRESSES: "${TRUSTED_PROXIES}"
       KC_DB: postgres
-      KC_DB_URL: "${DATABASE_URL}"
-      KC_DB_USERNAME: "${DATABASE_USER}"
-      KC_DB_PASSWORD: "${DATABASE_PASSWORD}"
+      KC_DB_URL: jdbc:postgresql://postgres:5432/keycloak
+      KC_DB_USERNAME: keycloak
+      KC_DB_PASSWORD: "${DB_PASSWORD}"
       KC_CACHE_STACK: jdbc-ping
       KC_CACHE_EMBEDDED_NETWORK_BIND_ADDRESS: "${CACHE_BIND_ADDRESS:-SITE_LOCAL}"
       KC_HEALTH_ENABLED: "true"
@@ -81,5 +80,15 @@ services:
       timeout: 5s
       retries: 4
       start_period: 5m
+    deploy:
+      replicas: 1
+  postgres:
+    image: docker.io/library/postgres:18
+    environment:
+      POSTGRES_DB: keycloak
+      POSTGRES_USER: keycloak
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+    volumes:
+    - ${DB_DATA}:/var/lib/postgresql
     deploy:
       replicas: 1

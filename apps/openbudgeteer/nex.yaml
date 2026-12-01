@@ -68,7 +68,7 @@ services:
       done
       exec dotnet OpenBudgeteer.dll
   mariadb:
-    image: docker.io/library/mariadb:latest
+    image: docker.io/library/mariadb:11.8
     environment:
       MARIADB_DATABASE: openbudgeteer
       MARIADB_USER: openbudgeteer
@@ -78,7 +78,7 @@ services:
     volumes:
     - ${DB_DATA}:/var/lib/mysql
   redis:
-    image: docker.io/library/redis:latest
+    image: docker.io/library/redis:8
     environment:
       REDIS_PASSWORD: ${REDIS_PASSWORD}
     command:

@@ -2,7 +2,7 @@
 x-nex:
   name: Joomla!
   summary: Publish and manage websites with Joomla
-  description: Prepare a database and run through initial Joomla setup on a trusted network. Provide the
+  description: Includes its own MariaDB database. Run through initial Joomla setup on a trusted network. Provide the
     administrator details during the installer. Add an HTTPS reverse proxy before publishing.
   category: productivity
   website: https://www.joomla.org/
@@ -17,23 +17,12 @@ x-nex:
     service: joomla
     scheme: http
     port: 80
-  works_with:
-  - mariadb
   options:
-    DB_HOST:
-      label: Database host
-      help: Host or Nex application name of the prepared database service. It must be reachable on internal
-        port 3306.
-    DB_USER:
-      label: Database user
-      help: Create a dedicated non-root database user for this application.
-    DB_NAME:
-      label: Database name
-      help: Create a database owned by the configured user first. The default is joomla.
     DB_PASSWORD:
       label: Database password
-      help: Password for the dedicated database account.
       type: password
+      generate: {format: alnum, length: 32}
+      help: Use Generate. Password of the bundled MariaDB account. Letters and digits only.
     PORT:
       label: Web port
       help: The app listens on TCP port 80 on its default Docker network. Nex does not publish it on host
@@ -42,17 +31,31 @@ x-nex:
       label: Joomla website
       help: Select This host. Stores themes, media, installed extensions and local configuration. Include
         this folder in a stopped Nex backup.
+    DB_DATA:
+      label: MariaDB data
+      help: Keep this folder on This host and back it up with the app stopped.
 services:
   joomla:
     image: joomla:latest
     environment:
-      JOOMLA_DB_HOST: ${DB_HOST}
-      JOOMLA_DB_USER: ${DB_USER}
+      JOOMLA_DB_HOST: mariadb
+      JOOMLA_DB_USER: joomla
       JOOMLA_DB_PASSWORD: ${DB_PASSWORD}
-      JOOMLA_DB_NAME: ${DB_NAME:-joomla}
+      JOOMLA_DB_NAME: joomla
     ports:
     - ${PORT:-80}:80/tcp
     volumes:
     - ${DATA}:/var/www/html
+    deploy:
+      replicas: 1
+  mariadb:
+    image: docker.io/library/mariadb:11.8
+    environment:
+      MARIADB_DATABASE: joomla
+      MARIADB_USER: joomla
+      MARIADB_PASSWORD: ${DB_PASSWORD}
+      MARIADB_RANDOM_ROOT_PASSWORD: '1'
+    volumes:
+    - ${DB_DATA}:/var/lib/mysql
     deploy:
       replicas: 1

@@ -2,15 +2,14 @@
 x-nex:
   name: LimeSurvey
   summary: Create surveys and collect responses
-  description: Provision MariaDB before starting. Use the configured initial administrator and back up the
+  description: Includes its own MariaDB database. Use the configured initial administrator and back up the
     database and survey uploads.
   category: productivity
   website: https://www.limesurvey.org
   source: https://github.com/LimeSurvey/LimeSurvey
   docs: https://github.com/adamzammit/limesurvey-docker
   primary_service: limesurvey
-  post_install: Provision MariaDB before starting. Use the configured initial administrator and back up the
-    database and survey uploads.
+  post_install: Use the configured initial administrator and back up the database and survey uploads.
   license: GPL-2.0
   architectures:
   - amd64
@@ -18,19 +17,11 @@ x-nex:
   web:
     port: 80
   options:
-    DB_HOST:
-      label: Db host
-      help: Hostname or Nex connection name of the database service.
-    DB_USER:
-      label: Db user
-      help: Enter the deployment value described in the upstream setup guide.
     DB_PASSWORD:
-      label: Db password
-      help: Use the credential or secret required by the upstream configuration.
+      label: Database password
       type: password
-    DB_NAME:
-      label: Db name
-      help: Enter the deployment value described in the upstream setup guide.
+      generate: {format: alnum, length: 32}
+      help: Use Generate. Password of the bundled MariaDB account. Letters and digits only.
     ADMIN_USER:
       label: Admin user
       help: Enter the deployment value described in the upstream setup guide.
@@ -48,6 +39,9 @@ x-nex:
     UPLOADS:
       label: Survey attachments
       help: Managed directory mounted at /var/www/html/upload. Choose storage writable by the application.
+    DB_DATA:
+      label: MariaDB data
+      help: Keep this folder on This host and back it up with the app stopped.
 services:
   limesurvey:
     image: docker.io/adamzammit/limesurvey:7.10.0
@@ -56,13 +50,25 @@ services:
     volumes:
     - ${UPLOADS}:/var/www/html/upload
     environment:
-      LIMESURVEY_DB_HOST: ${DB_HOST}
-      LIMESURVEY_DB_USER: ${DB_USER}
+      LIMESURVEY_DB_HOST: mariadb
+      LIMESURVEY_DB_PORT: '3306'
+      LIMESURVEY_DB_USER: limesurvey
       LIMESURVEY_DB_PASSWORD: ${DB_PASSWORD}
-      LIMESURVEY_DB_NAME: ${DB_NAME:-limesurvey}
+      LIMESURVEY_DB_NAME: limesurvey
       LIMESURVEY_ADMIN_USER: ${ADMIN_USER:-admin}
       LIMESURVEY_ADMIN_PASSWORD: ${ADMIN_PASSWORD}
       LIMESURVEY_ADMIN_NAME: Administrator
       LIMESURVEY_ADMIN_EMAIL: ${ADMIN_EMAIL}
+    deploy:
+      replicas: 1
+  mariadb:
+    image: docker.io/library/mariadb:11.8
+    environment:
+      MARIADB_DATABASE: limesurvey
+      MARIADB_USER: limesurvey
+      MARIADB_PASSWORD: ${DB_PASSWORD}
+      MARIADB_RANDOM_ROOT_PASSWORD: '1'
+    volumes:
+    - ${DB_DATA}:/var/lib/mysql
     deploy:
       replicas: 1

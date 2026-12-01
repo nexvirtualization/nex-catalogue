@@ -2,13 +2,13 @@
 x-nex:
   name: EveryDocs
   summary: Organize and search personal documents
-  description: Provision a MySQL-compatible database. Back up document storage and the database together.
+  description: Includes its own MariaDB database. Back up document storage and the database together.
   category: documents
   website: https://github.com/jonashellmann/everydocs-core
   source: https://github.com/jonashellmann/everydocs-core
   docs: https://github.com/jonashellmann/everydocs-core#running-with-docker
   primary_service: everydocs
-  post_install: Provision a MySQL-compatible database. Back up document storage and the database together.
+  post_install: Back up document storage and the database together.
   license: GPL-3.0
   architectures:
   - amd64
@@ -19,22 +19,11 @@ x-nex:
       label: Signing secret
       help: Use the credential or secret required by the upstream configuration.
       type: password
-    DB_HOST:
-      label: Db host
-      help: Hostname or Nex connection name of the database service.
-    DB_PORT:
-      label: Db port
-      help: Enter the deployment value described in the upstream setup guide.
-    DB_NAME:
-      label: Db name
-      help: Enter the deployment value described in the upstream setup guide.
-    DB_USER:
-      label: Db user
-      help: Enter the deployment value described in the upstream setup guide.
     DB_PASSWORD:
-      label: Db password
-      help: Use the credential or secret required by the upstream configuration.
+      label: Database password
       type: password
+      generate: {format: alnum, length: 32}
+      help: Use Generate. Password of the bundled MariaDB account. Letters and digits only.
     PORT:
       label: HTTP port
       help: The app listens on TCP port 5678 on its default Docker network. Nex does not publish it on host
@@ -42,6 +31,9 @@ x-nex:
     DATA:
       label: Documents
       help: Managed directory mounted at /var/everydocs-files. Choose storage writable by the application.
+    DB_DATA:
+      label: MariaDB data
+      help: Keep this folder on This host and back it up with the app stopped.
 services:
   everydocs:
     image: docker.io/jonashellmann/everydocs:latest
@@ -52,10 +44,21 @@ services:
     environment:
       SECRET_KEY_BASE: ${SIGNING_SECRET}
       EVERYDOCS_DB_ADAPTER: mysql2
-      EVERYDOCS_DB_HOST: ${DB_HOST}
-      EVERYDOCS_DB_PORT: ${DB_PORT:-3306}
-      EVERYDOCS_DB_NAME: ${DB_NAME:-everydocs}
-      EVERYDOCS_DB_USER: ${DB_USER}
+      EVERYDOCS_DB_HOST: mariadb
+      EVERYDOCS_DB_PORT: '3306'
+      EVERYDOCS_DB_NAME: everydocs
+      EVERYDOCS_DB_USER: everydocs
       EVERYDOCS_DB_PASSWORD: ${DB_PASSWORD}
+    deploy:
+      replicas: 1
+  mariadb:
+    image: docker.io/library/mariadb:11.8
+    environment:
+      MARIADB_RANDOM_ROOT_PASSWORD: '1'
+      MARIADB_DATABASE: everydocs
+      MARIADB_USER: everydocs
+      MARIADB_PASSWORD: ${DB_PASSWORD}
+    volumes:
+    - ${DB_DATA}:/var/lib/mysql
     deploy:
       replicas: 1

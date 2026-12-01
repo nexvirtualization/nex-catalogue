@@ -2,7 +2,7 @@
 x-nex:
   name: Leantime
   summary: Plan and manage projects collaboratively
-  description: Prepare a MySQL or MariaDB database and then run the initial installer on a trusted network.
+  description: Includes its own MariaDB database. Run the initial installer on a trusted network.
     Use the public HTTPS URL for the app and keep the session secret stable.
   category: productivity
   website: https://leantime.io
@@ -17,23 +17,12 @@ x-nex:
     service: leantime
     scheme: http
     port: 8080
-  works_with:
-  - mariadb
   options:
-    DB_HOST:
-      label: Database host
-      help: Host or Nex application name of the prepared database service. It must be reachable on internal
-        port 3306.
-    DB_USER:
-      label: Database user
-      help: Create a dedicated non-root database user for this application.
-    DB_NAME:
-      label: Database name
-      help: Create a database owned by the configured user first. The default is leantime.
     DB_PASSWORD:
       label: Database password
-      help: Password for the dedicated database account.
       type: password
+      generate: {format: alnum, length: 32}
+      help: Use Generate. Password of the bundled MariaDB account. Letters and digits only.
     PUBLIC_URL:
       label: Public web address
       help: Full URL clients will open, including scheme and any non-default port.
@@ -53,14 +42,18 @@ x-nex:
       label: Public file assets
       help: Select This host. Stores public files served by Leantime. Include this folder in a stopped
         Nex backup.
+    DB_DATA:
+      label: MariaDB data
+      help: Keep this folder on This host and back it up with the app stopped.
 services:
   leantime:
     image: leantime/leantime:latest
     environment:
-      LEAN_DB_HOST: ${DB_HOST}
-      LEAN_DB_USER: ${DB_USER}
+      LEAN_DB_HOST: mariadb
+      LEAN_DB_PORT: '3306'
+      LEAN_DB_USER: leantime
       LEAN_DB_PASSWORD: ${DB_PASSWORD}
-      LEAN_DB_DATABASE: ${DB_NAME:-leantime}
+      LEAN_DB_DATABASE: leantime
       LEAN_APP_URL: ${PUBLIC_URL}
       LEAN_SESSION_PASSWORD: ${SESSION_SECRET}
     ports:
@@ -68,5 +61,16 @@ services:
     volumes:
     - ${DATA}:/var/www/html/userfiles
     - ${PUBLIC_FILES}:/var/www/html/public/userfiles
+    deploy:
+      replicas: 1
+  mariadb:
+    image: docker.io/library/mariadb:11.8
+    environment:
+      MARIADB_DATABASE: leantime
+      MARIADB_USER: leantime
+      MARIADB_PASSWORD: ${DB_PASSWORD}
+      MARIADB_RANDOM_ROOT_PASSWORD: '1'
+    volumes:
+    - ${DB_DATA}:/var/lib/mysql
     deploy:
       replicas: 1

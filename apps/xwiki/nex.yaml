@@ -2,7 +2,7 @@
 x-nex:
   name: XWiki
   summary: Collaborate on an extensible wiki and knowledge base
-  description: Provision a PostgreSQL database before starting XWiki. Complete the distribution wizard
+  description: Includes its own PostgreSQL database. Complete the distribution wizard
     at /xwiki/ and restrict setup access to a trusted network.
   category: documents
   website: https://github.com/xwiki/xwiki-platform
@@ -14,22 +14,17 @@ x-nex:
   web:
     port: 8080
   options:
-    DB_HOST:
-      label: Database hostname
-      help: Reachable PostgreSQL server.
-    DB_DATABASE:
-      label: Database name
-      help: Name of the prepared, empty PostgreSQL database that XWiki will use. Leave empty for xwiki.
     DB_PASSWORD:
       label: Database password
       type: password
-      help: Password for the prepared XWiki database user.
-    DB_USER:
-      label: Database user
-      help: Dedicated user that owns the prepared database.
+      generate: {format: alnum, length: 32}
+      help: Use Generate. Password of the bundled PostgreSQL account. Letters and digits only.
     DATA:
       label: Wiki extensions and attachments
       help: Keep wiki extensions and attachments in this managed folder between restarts.
+    DB_DATA:
+      label: PostgreSQL data
+      help: Keep this folder on This host and back it up with the app stopped.
     PORT:
       label: Web port
       help: The app listens on TCP port 8080 on its default Docker network. Nex does not publish it on host
@@ -38,13 +33,23 @@ services:
   xwiki:
     image: docker.io/library/xwiki:stable-postgres-tomcat
     environment:
-      DB_HOST: ${DB_HOST}
-      DB_DATABASE: ${DB_DATABASE:-xwiki}
+      DB_HOST: postgres
+      DB_DATABASE: xwiki
       DB_PASSWORD: ${DB_PASSWORD}
-      DB_USER: ${DB_USER}
+      DB_USER: xwiki
     volumes:
     - ${DATA}:/usr/local/xwiki
     ports:
     - ${PORT:-8080}:8080/tcp
+    deploy:
+      replicas: 1
+  postgres:
+    image: docker.io/library/postgres:18
+    environment:
+      POSTGRES_DB: xwiki
+      POSTGRES_USER: xwiki
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+    volumes:
+    - ${DB_DATA}:/var/lib/postgresql
     deploy:
       replicas: 1

@@ -2,31 +2,20 @@
 x-nex:
   name: Overleaf
   summary: Edit LaTeX documents collaboratively
-  description: Provision an upstream-compatible MongoDB replica set and Redis. Open /launchpad on a private
-    network to add the initial administrator.
+  description: Includes its own MongoDB replica set and Redis. Open /launchpad on a private network to
+    add the initial administrator.
   category: documents
   website: https://www.overleaf.com/
   source: https://github.com/overleaf/overleaf
   docs: https://github.com/overleaf/overleaf/wiki/Quick-Start-Guide
   primary_service: overleaf
-  post_install: Provision an upstream-compatible MongoDB replica set and Redis. Open /launchpad on a private
-    network to add the initial administrator.
+  post_install: Open /launchpad on a private network to add the initial administrator.
   license: AGPL-3.0
   architectures:
   - amd64
   web:
     port: 80
   options:
-    MONGO_URI:
-      label: Mongo uri
-      help: Use the credential or secret required by the upstream configuration.
-      type: password
-    REDIS_HOST:
-      label: Redis host
-      help: Enter the deployment value described in the upstream setup guide.
-    REDIS_PORT:
-      label: Redis port
-      help: Enter the deployment value described in the upstream setup guide.
     PUBLIC_URL:
       label: Public url
       help: Full browser-facing URL, including scheme and any nonstandard port.
@@ -37,6 +26,12 @@ x-nex:
     DATA:
       label: Document data
       help: Managed directory mounted at /var/lib/overleaf. Choose storage writable by the application.
+    MONGO_DATA:
+      label: MongoDB data
+      help: Keep this folder on This host and back it up with the app stopped.
+    REDIS_DATA:
+      label: Redis data
+      help: Keep this folder on This host and back it up with the app stopped.
 services:
   overleaf:
     image: docker.io/sharelatex/sharelatex:latest
@@ -45,9 +40,34 @@ services:
     volumes:
     - ${DATA}:/var/lib/overleaf
     environment:
-      OVERLEAF_MONGO_URL: ${MONGO_URI}
-      OVERLEAF_REDIS_HOST: ${REDIS_HOST}
-      OVERLEAF_REDIS_PORT: ${REDIS_PORT:-6379}
+      OVERLEAF_MONGO_URL: mongodb://mongo:27017/sharelatex
+      OVERLEAF_REDIS_HOST: redis
+      OVERLEAF_REDIS_PORT: '6379'
+      REDIS_HOST: redis
+      REDIS_PORT: '6379'
       OVERLEAF_SITE_URL: ${PUBLIC_URL}
+    deploy:
+      replicas: 1
+  # Overleaf needs a replica set; initiate the single-member set once mongod answers.
+  mongo:
+    image: docker.io/library/mongo:8
+    command:
+    - sh
+    - -ec
+    - |
+      (until mongosh --quiet --eval 'try { rs.status().ok } catch (e) { rs.initiate({_id: "overleaf", members: [{host: "mongo:27017"}]}).ok }' >/dev/null 2>&1; do sleep 1; done) &
+      exec docker-entrypoint.sh mongod --replSet overleaf --bind_ip_all
+    volumes:
+    - ${MONGO_DATA}:/data/db
+    deploy:
+      replicas: 1
+  redis:
+    image: docker.io/library/redis:8
+    command:
+    - redis-server
+    - --appendonly
+    - 'yes'
+    volumes:
+    - ${REDIS_DATA}:/data
     deploy:
       replicas: 1

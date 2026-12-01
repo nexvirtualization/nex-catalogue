@@ -2,7 +2,7 @@
 x-nex:
   name: Squidex
   summary: Headless CMS, based on MongoDB, CQRS and Event Sourcing
-  description: Headless CMS, based on MongoDB, CQRS and Event Sourcing.
+  description: Headless CMS, based on MongoDB, CQRS and Event Sourcing. Includes its own MongoDB database.
   category: development
   source: https://github.com/Squidex/squidex
   website: https://squidex.io
@@ -11,8 +11,11 @@ x-nex:
   options:
     PUBLIC_URL:
       label: Public url
-    MONGODB_URL:
-      label: Mongodb url
+    DB_PASSWORD:
+      label: Database password
+      type: password
+      generate: {format: alnum, length: 32}
+      help: Use Generate. Password of the bundled MongoDB account. Letters and digits only.
     ADMIN_EMAIL:
       label: Admin email
     ADMIN_PASSWORD:
@@ -30,7 +33,10 @@ x-nex:
       label: Port 80/tcp
       help: The app listens on TCP port 80 on its default Docker network. Nex does not publish it on host
         addresses.
-  post_install: Provision MongoDB and set the exact public base URL. Access the application through matching
+    DB_DATA:
+      label: MongoDB data
+      help: Keep this folder on This host and back it up with the app stopped.
+  post_install: Set the exact public base URL. Access the application through matching
     HTTPS when used remotely. Back up the assets and database together.
   web:
     port: 80
@@ -41,11 +47,20 @@ services:
       replicas: 1
     environment:
       URLS__BASEURL: ${PUBLIC_URL}
-      EVENTSTORE__MONGODB__CONFIGURATION: ${MONGODB_URL}
-      STORE__MONGODB__CONFIGURATION: ${MONGODB_URL}
+      EVENTSTORE__MONGODB__CONFIGURATION: mongodb://squidex:${DB_PASSWORD}@mongo:27017
+      STORE__MONGODB__CONFIGURATION: mongodb://squidex:${DB_PASSWORD}@mongo:27017
       IDENTITY__ADMINEMAIL: ${ADMIN_EMAIL}
       IDENTITY__ADMINPASSWORD: ${ADMIN_PASSWORD}
     volumes:
     - ${ASSETS}:/app/Assets
     ports:
     - ${PORT:-80}:80/tcp
+  mongo:
+    image: docker.io/library/mongo:8
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: squidex
+      MONGO_INITDB_ROOT_PASSWORD: ${DB_PASSWORD}
+    volumes:
+    - ${DB_DATA}:/data/db
+    deploy:
+      replicas: 1

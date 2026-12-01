@@ -2,8 +2,8 @@
 x-nex:
   name: Ganymede
   summary: Archive Twitch streams and their chat
-  description: Prepare PostgreSQL and register a Twitch developer application for its client ID and secret.
-    Keep the data folders on a single host and take backups of configuration and saved videos.
+  description: Includes its own PostgreSQL database. Register a Twitch developer application for its client
+    ID and secret. Keep the data folders on a single host and take backups of configuration and saved videos.
   category: media
   website: https://github.com/Zibbp/ganymede
   source: https://github.com/Zibbp/ganymede
@@ -17,23 +17,12 @@ x-nex:
     service: ganymede
     scheme: http
     port: 4000
-  works_with:
-  - postgresql
   options:
-    DB_HOST:
-      label: Database host
-      help: Host or Nex application name of the prepared database service. It must be reachable on internal
-        port 5432.
-    DB_USER:
-      label: Database user
-      help: Create a dedicated non-root database user for this application.
-    DB_NAME:
-      label: Database name
-      help: Create a database owned by the configured user first. The default is ganymede.
     DB_PASSWORD:
       label: Database password
-      help: Password for the dedicated database account.
       type: password
+      generate: {format: alnum, length: 32}
+      help: Use Generate. Password of the bundled PostgreSQL account. Letters and digits only.
     TWITCH_CLIENT_ID:
       label: Twitch client ID
       help: Client ID from your Twitch developer application, required by Ganymede at startup.
@@ -58,14 +47,17 @@ x-nex:
     CONFIG:
       label: Application configuration
       help: Select This host. Stores per-instance settings. Include this folder in a stopped Nex backup.
+    DB_DATA:
+      label: PostgreSQL data
+      help: Keep this folder on This host and back it up with the app stopped.
 services:
   ganymede:
     image: ghcr.io/zibbp/ganymede:latest
     environment:
-      DB_HOST: ${DB_HOST}
-      DB_USER: ${DB_USER}
+      DB_HOST: postgres
+      DB_USER: ganymede
       DB_PASS: ${DB_PASSWORD}
-      DB_NAME: ${DB_NAME:-ganymede}
+      DB_NAME: ganymede
       TWITCH_CLIENT_ID: ${TWITCH_CLIENT_ID}
       TWITCH_CLIENT_SECRET: ${TWITCH_CLIENT_SECRET}
       VIDEOS_DIR: /videos
@@ -80,5 +72,15 @@ services:
     - ${TEMP_DATA}:/temp
     - ${LOGS}:/logs
     - ${CONFIG}:/config
+    deploy:
+      replicas: 1
+  postgres:
+    image: docker.io/library/postgres:18
+    environment:
+      POSTGRES_DB: ganymede
+      POSTGRES_USER: ganymede
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+    volumes:
+    - ${DB_DATA}:/var/lib/postgresql
     deploy:
       replicas: 1

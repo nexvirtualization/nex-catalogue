@@ -2,7 +2,7 @@
 x-nex:
   name: Stringer
   summary: Collect and read syndicated feeds through a private RSS app
-  description: Create a PostgreSQL database before installing. Stringer redirects every request to HTTPS, so
+  description: Includes its own PostgreSQL database. Stringer redirects every request to HTTPS, so
     this package serves it over HTTPS with a self-signed certificate (accept the browser warning, or put
     your own HTTPS proxy in front and trust this certificate). Known issue - the current upstream image
     ships without compiled web assets, so pages fail to render until a fixed image is published. Open the
@@ -18,10 +18,11 @@ x-nex:
     scheme: https
     port: 8080
   options:
-    DATABASE_URL:
-      label: PostgreSQL connection URL
+    DB_PASSWORD:
+      label: Database password
       type: password
-      help: Supply the full connection URL for a prepared database on a reachable network.
+      generate: {format: alnum, length: 32}
+      help: Use Generate. Password of the bundled PostgreSQL account. Letters and digits only.
     SECRET_KEY_BASE:
       label: Application signing secret
       type: password
@@ -45,6 +46,9 @@ x-nex:
       label: Web port
       help: The app listens on TCP port 8080 on its default Docker network. Nex does not publish it on host
         addresses.
+    DB_DATA:
+      label: PostgreSQL data
+      help: Keep this folder on This host and back it up with the app stopped.
 services:
   stringer:
     image: docker.io/stringerrss/stringer:latest
@@ -56,7 +60,7 @@ services:
     - |
       openssl req -x509 -newkey rsa:2048 -nodes -days 3650 -subj /CN=stringer \
         -keyout /tmp/key.pem -out /tmp/cert.pem
-      bundle exec rails db:migrate
+      until bundle exec rails db:migrate; do sleep 3; done
       # start.sh ignores a failed precompile too; the image has no JavaScript package manager for it.
       bundle exec rails assets:precompile || echo 'assets:precompile failed; pages that need compiled assets will not render'
       : $${FETCH_FEEDS_CRON:='*/5 * * * *'}
@@ -68,12 +72,22 @@ services:
     environment:
       RAILS_ENV: production
       PORT: '3000'
-      DATABASE_URL: ${DATABASE_URL}
+      DATABASE_URL: postgres://stringer:${DB_PASSWORD}@postgres:5432/stringer
       SECRET_KEY_BASE: ${SECRET_KEY_BASE}
       ENCRYPTION_PRIMARY_KEY: ${ENCRYPTION_PRIMARY_KEY}
       ENCRYPTION_DETERMINISTIC_KEY: ${ENCRYPTION_DETERMINISTIC_KEY}
       ENCRYPTION_KEY_DERIVATION_SALT: ${ENCRYPTION_KEY_DERIVATION_SALT}
     ports:
     - ${PORT:-8080}:8080/tcp
+    deploy:
+      replicas: 1
+  postgres:
+    image: docker.io/library/postgres:18
+    environment:
+      POSTGRES_DB: stringer
+      POSTGRES_USER: stringer
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+    volumes:
+    - ${DB_DATA}:/var/lib/postgresql
     deploy:
       replicas: 1

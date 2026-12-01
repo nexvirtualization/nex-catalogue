@@ -2,17 +2,18 @@
 x-nex:
   name: Screego
   summary: Share a screen in a private browser room
-  description: Needs an external TURN relay. A users file with the sign-in user is written to
-    Configuration on first start. Use HTTPS with WebSocket support and verify sharing across different
-    networks.
+  description: Includes Screego's built-in TURN relay. Set External IP to the public address browsers
+    reach, and forward UDP 3478 and UDP 50000-50040 to this host unchanged. A users file with the
+    sign-in user is written to Configuration on first start. Use HTTPS with WebSocket support and verify
+    sharing across different networks.
   category: communication
   website: https://screego.net
   source: https://github.com/screego/server
   docs: https://github.com/screego/server/blob/v1.12.6/screego.config.example
   primary_service: screego
-  post_install: Needs an external TURN relay. A users file with the sign-in user is written to
-    Configuration on first start. Use HTTPS with WebSocket support and verify sharing across different
-    networks.
+  post_install: Forward UDP 3478 (TURN) and UDP 50000-50040 (TURN relay) from the External IP to this host
+    without changing the port numbers. A users file with the sign-in user is written to Configuration on
+    first start. Use HTTPS with WebSocket support and verify sharing across different networks.
   license: GPL-3.0
   architectures:
   - amd64
@@ -24,16 +25,15 @@ x-nex:
       label: Signing secret
       help: Use Generate. Signs session cookies; keep it across restarts.
       type: password
-    TURN_HOST:
-      label: TURN host
-      help: IP address of the external TURN relay that browsers can reach.
+      generate: {format: alnum, length: 32}
+    EXTERNAL_IP:
+      label: External IP
+      help: Public IP address browsers use to reach the TURN relay on this host, or dns:hostname to look it
+        up. For IPv4 and IPv6, separate both with a comma.
     TURN_PORT:
-      label: TURN port
-      help: Port of the external TURN relay. Leave empty for 3478.
-    TURN_SECRET:
-      label: TURN secret
-      help: Shared secret configured on the external TURN relay (static-auth-secret in coturn).
-      type: password
+      label: TURN UDP port
+      help: The built-in TURN relay listens on UDP port 3478 on its default Docker network. Nex does not
+        publish it on host addresses; forward the same port number from the External IP.
     ADMIN_USER:
       label: Sign-in user
       help: User created in the users file on first start. The default is admin.
@@ -42,6 +42,7 @@ x-nex:
       help: Use Generate. It is stored as a bcrypt hash in the users file. Changing it here later does not
         change an existing users file.
       type: password
+      generate: {format: alnum, length: 24}
     PUBLIC_URL:
       label: Public url
       help: Full browser-facing URL, including scheme and any nonstandard port.
@@ -58,15 +59,57 @@ services:
     image: docker.io/screego/server:1.12.6
     ports:
     - ${PORT:-5050}:5050/tcp
+    - ${TURN_PORT:-3478}:${TURN_PORT:-3478}/udp
+    - 50000:50000/udp
+    - 50001:50001/udp
+    - 50002:50002/udp
+    - 50003:50003/udp
+    - 50004:50004/udp
+    - 50005:50005/udp
+    - 50006:50006/udp
+    - 50007:50007/udp
+    - 50008:50008/udp
+    - 50009:50009/udp
+    - 50010:50010/udp
+    - 50011:50011/udp
+    - 50012:50012/udp
+    - 50013:50013/udp
+    - 50014:50014/udp
+    - 50015:50015/udp
+    - 50016:50016/udp
+    - 50017:50017/udp
+    - 50018:50018/udp
+    - 50019:50019/udp
+    - 50020:50020/udp
+    - 50021:50021/udp
+    - 50022:50022/udp
+    - 50023:50023/udp
+    - 50024:50024/udp
+    - 50025:50025/udp
+    - 50026:50026/udp
+    - 50027:50027/udp
+    - 50028:50028/udp
+    - 50029:50029/udp
+    - 50030:50030/udp
+    - 50031:50031/udp
+    - 50032:50032/udp
+    - 50033:50033/udp
+    - 50034:50034/udp
+    - 50035:50035/udp
+    - 50036:50036/udp
+    - 50037:50037/udp
+    - 50038:50038/udp
+    - 50039:50039/udp
+    - 50040:50040/udp
     volumes:
     - ${CONFIG}:/configuration:ro
     environment:
       SCREEGO_SECRET: ${SIGNING_SECRET}
       SCREEGO_AUTH_MODE: all
       SCREEGO_USERS_FILE: /configuration/users
-      SCREEGO_TURN_EXTERNAL_IP: ${TURN_HOST}
-      SCREEGO_TURN_EXTERNAL_PORT: ${TURN_PORT:-3478}
-      SCREEGO_TURN_EXTERNAL_SECRET: ${TURN_SECRET}
+      SCREEGO_EXTERNAL_IP: ${EXTERNAL_IP}
+      SCREEGO_TURN_ADDRESS: 0.0.0.0:${TURN_PORT:-3478}
+      SCREEGO_TURN_PORT_RANGE: 50000:50040
       SCREEGO_CORS_ALLOWED_ORIGINS: ${PUBLIC_URL}
     deploy:
       replicas: 1

@@ -2,15 +2,14 @@
 x-nex:
   name: Activepieces
   summary: Create workflow automations with Activepieces
-  description: Provision PostgreSQL and Redis. Keep workflow editing available to trusted operators and finish
-    first-user setup.
+  description: Includes its own PostgreSQL database and Redis queue. Keep workflow editing available to trusted
+    operators and finish first-user setup.
   category: development
   website: https://www.activepieces.com
   source: https://github.com/activepieces/activepieces
   docs: https://www.activepieces.com/docs/install/options/docker-compose
   primary_service: activepieces
-  post_install: Provision PostgreSQL and Redis. Keep workflow editing available to trusted operators and
-    finish first-user setup.
+  post_install: Keep workflow editing available to trusted operators and finish first-user setup.
   license: MIT License for Community Edition; commercial license for Enterprise features
   architectures:
   - amd64
@@ -31,32 +30,22 @@ x-nex:
       label: Signing secret
       help: Use the credential or secret required by the upstream configuration.
       type: password
-    DB_HOST:
-      label: Db host
-      help: Hostname or Nex connection name of the database service.
-    DB_NAME:
-      label: Db name
-      help: Enter the deployment value described in the upstream setup guide.
-    DB_PORT:
-      label: Db port
-      help: Enter the deployment value described in the upstream setup guide.
-    DB_USER:
-      label: Db user
-      help: Enter the deployment value described in the upstream setup guide.
     DB_PASSWORD:
-      label: Db password
-      help: Use the credential or secret required by the upstream configuration.
+      label: Database password
       type: password
-    REDIS_HOST:
-      label: Redis host
-      help: Enter the deployment value described in the upstream setup guide.
-    REDIS_PORT:
-      label: Redis port
-      help: Enter the deployment value described in the upstream setup guide.
+      generate: {format: alnum, length: 32}
+      help: Use Generate. Password of the bundled PostgreSQL account. Letters and digits only.
     REDIS_PASSWORD:
       label: Redis password
-      help: Use the credential or secret required by the upstream configuration.
       type: password
+      generate: {format: alnum, length: 32}
+      help: Use Generate. Password of the bundled Redis. Letters and digits only.
+    DB_DATA:
+      label: PostgreSQL data
+      help: Keep this folder on This host and back it up with the app stopped.
+    REDIS_DATA:
+      label: Redis data
+      help: Keep this folder on This host and back it up with the app stopped.
     PORT:
       label: HTTP port
       help: The app listens on TCP port 80 on its default Docker network. Nex does not publish it on host
@@ -70,14 +59,37 @@ services:
       AP_FRONTEND_URL: ${PUBLIC_URL}
       AP_ENCRYPTION_KEY: ${ENCRYPTION_KEY}
       AP_JWT_SECRET: ${SIGNING_SECRET}
-      AP_POSTGRES_HOST: ${DB_HOST}
-      AP_POSTGRES_DATABASE: ${DB_NAME:-activepieces}
-      AP_POSTGRES_PORT: ${DB_PORT:-5432}
-      AP_POSTGRES_USERNAME: ${DB_USER}
+      AP_DB_TYPE: POSTGRES
+      AP_POSTGRES_HOST: postgres
+      AP_POSTGRES_DATABASE: activepieces
+      AP_POSTGRES_PORT: '5432'
+      AP_POSTGRES_USERNAME: activepieces
       AP_POSTGRES_PASSWORD: ${DB_PASSWORD}
-      AP_REDIS_HOST: ${REDIS_HOST}
-      AP_REDIS_PORT: ${REDIS_PORT:-6379}
+      AP_REDIS_HOST: redis
+      AP_REDIS_PORT: '6379'
       AP_REDIS_PASSWORD: ${REDIS_PASSWORD}
       AP_TELEMETRY_ENABLED: 'false'
+    deploy:
+      replicas: 1
+  postgres:
+    image: docker.io/library/postgres:18
+    environment:
+      POSTGRES_DB: activepieces
+      POSTGRES_USER: activepieces
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+    volumes:
+    - ${DB_DATA}:/var/lib/postgresql
+    deploy:
+      replicas: 1
+  redis:
+    image: docker.io/library/redis:8
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+    command:
+    - sh
+    - -ec
+    - exec docker-entrypoint.sh redis-server --appendonly yes --requirepass "$$REDIS_PASSWORD"
+    volumes:
+    - ${REDIS_DATA}:/data
     deploy:
       replicas: 1

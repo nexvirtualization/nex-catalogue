@@ -2,22 +2,55 @@
 x-nex:
   name: Postal
   summary: Operate a transactional email delivery server
-  description: Before starting Postal, provision MariaDB 10.6 or later, prepare postal.yml and signing.key,
-    then initialize the database and create the first administrator.
+  description: Includes its own MariaDB for the main and per-mail-server message databases. Configured
+    through environment variables; the signing key, database schema and first administrator are created
+    automatically on first start.
   category: communication
   website: https://docs.postalserver.io/
   source: https://github.com/postalserver/postal
   docs: https://docs.postalserver.io/other/containers/
   primary_service: postal
-  post_install: Configure public DNS and route HTTPS to port 5000 and public TCP 25 to port 2525 on
-    the application address. Configure Postal's SMTP certificate if required. Back up the configuration
-    and both the main and message databases.
+  first_sign_in: Open the Postal hostname over HTTPS and sign in with the administrator email and password
+    you set. Postal only answers requests for that hostname.
+  post_install: Point the Postal hostname at the app, route HTTPS to port 5000 and public TCP 25 to port
+    2525, then add the MX, SPF, return-path, route and tracking DNS records Postal shows for each domain.
+    Back up the Postal keys folder and the MariaDB data together with the app stopped.
   license: MIT
   architectures:
   - amd64
   web:
     port: 5000
   options:
+    POSTAL_HOSTNAME:
+      label: Postal hostname
+      help: DNS name for the web interface and SMTP server, without a scheme or port, for example
+        postal.example.com. DNS defaults such as rp., routes., track. and spf. are derived from it.
+    ADMIN_EMAIL:
+      label: Administrator email
+      help: Sign-in email of the first administrator, created on first start. Leave empty for
+        admin@example.com.
+    ADMIN_PASSWORD:
+      label: Administrator password
+      type: password
+      generate: {format: alnum, length: 24}
+      help: Use Generate. Password of the first administrator, at least 8 characters. Change it later in
+        Postal; this value is only used when no administrator exists.
+    RAILS_SECRET_KEY:
+      label: Session secret
+      type: password
+      generate: {format: hex, length: 128}
+      help: Use Generate. Signs and encrypts Postal web sessions.
+    DB_PASSWORD:
+      label: Database password
+      type: password
+      generate: {format: alnum, length: 32}
+      help: Use Generate. Password of the bundled MariaDB account. Letters and digits only.
+    DATA:
+      label: Postal keys
+      help: Holds the generated signing.key. Keep this folder on This host and back it up.
+    DB_DATA:
+      label: MariaDB data
+      help: Keep this folder on This host and back it up with the app stopped.
     PORT:
       label: HTTP port
       help: The app listens on TCP port 5000 on its default Docker network. Nex does not publish it on host
@@ -26,11 +59,6 @@ x-nex:
       label: SMTP port
       help: The app listens on TCP port 2525 on its default Docker network. Nex does not publish it on host
         addresses.
-    CONFIG:
-      label: Postal configuration
-      help: Select the folder with postal.yml, signing.key and any SMTP TLS files readable by Postal
-        (UID 999). Use /config for container paths. Run postal initialize and postal make-user using the
-        Postal 3.4.0 image with the same configuration and access to MariaDB before starting the app.
 services:
   postal:
     image: docker.io/library/haproxy:latest
@@ -53,6 +81,7 @@ services:
       listen web
         bind :5000
         mode http
+        option forwardfor
         server postal postal-web:5000
       listen smtp
         bind :2525
@@ -62,38 +91,170 @@ services:
       exec haproxy -W -db -f /tmp/postal-proxy.cfg
     deploy:
       replicas: 1
+  # Waits for MariaDB, creates the signing key, runs postal initialize (schema load or migrations) and
+  # creates the first administrator, then idles. Every step is safe to repeat on restart.
+  postal-init:
+    image: ghcr.io/postalserver/postal:3.4.0
+    user: 0:0
+    environment:
+      POSTAL_WEB_HOSTNAME: ${POSTAL_HOSTNAME}
+      POSTAL_SMTP_HOSTNAME: ${POSTAL_HOSTNAME}
+      POSTAL_SIGNING_KEY_PATH: /config/signing.key
+      MAIN_DB_HOST: mariadb
+      MAIN_DB_USERNAME: postal
+      MAIN_DB_PASSWORD: ${DB_PASSWORD}
+      MAIN_DB_DATABASE: postal
+      MESSAGE_DB_HOST: mariadb
+      MESSAGE_DB_USERNAME: postal
+      MESSAGE_DB_PASSWORD: ${DB_PASSWORD}
+      MESSAGE_DB_DATABASE_NAME_PREFIX: postal
+      RAILS_SECRET_KEY: ${RAILS_SECRET_KEY}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-admin@example.com}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD}
+    entrypoint:
+    - /bin/bash
+    - -ec
+    - |-
+      if [ ! -s /config/signing.key ]; then
+        ruby -ropenssl -e 'File.write("/config/signing.key.tmp", OpenSSL::PKey::RSA.new(2048).to_pem)'
+        mv /config/signing.key.tmp /config/signing.key
+      fi
+      chown 999:999 /config /config/signing.key
+      chmod 600 /config/signing.key
+      cat > /tmp/make-admin.rb <<'EOF'
+      require "/opt/postal/app/config/environment"
+      if User.where(admin: true).exists?
+        puts "Administrator already exists"
+      else
+        User.create!(first_name: "Postal", last_name: "Admin", email_address: ENV.fetch("ADMIN_EMAIL"),
+                     password: ENV.fetch("ADMIN_PASSWORD"), admin: true, email_verified_at: Time.now)
+        puts "Created administrator #{ENV.fetch("ADMIN_EMAIL")}"
+      end
+      EOF
+      chmod 644 /tmp/make-admin.rb
+      as_postal() { setpriv --reuid=999 --regid=999 --clear-groups env HOME=/opt/postal "$$@"; }
+      until nc -z -w1 mariadb 3306; do sleep 2; done
+      until as_postal postal initialize; do sleep 5; done
+      until as_postal bundle exec ruby /tmp/make-admin.rb; do sleep 5; done
+      exec setpriv --reuid=999 --regid=999 --clear-groups sleep infinity
+    volumes:
+    - ${DATA}:/config
+    deploy:
+      replicas: 1
   postal-web:
     image: ghcr.io/postalserver/postal:3.4.0
     command:
-    - postal
-    - web-server
+    - /bin/bash
+    - -ec
+    - |-
+      until [ -s /config/signing.key ] && nc -z -w1 mariadb 3306; do sleep 2; done
+      exec postal web-server
     environment:
       PORT: '5000'
       BIND_ADDRESS: 0.0.0.0
+      POSTAL_WEB_HOSTNAME: ${POSTAL_HOSTNAME}
+      POSTAL_SMTP_HOSTNAME: ${POSTAL_HOSTNAME}
+      POSTAL_SIGNING_KEY_PATH: /config/signing.key
+      POSTAL_TRUSTED_PROXIES: 10.0.0.0/8,172.16.0.0/12,192.168.0.0/16
+      MAIN_DB_HOST: mariadb
+      MAIN_DB_USERNAME: postal
+      MAIN_DB_PASSWORD: ${DB_PASSWORD}
+      MAIN_DB_DATABASE: postal
+      MESSAGE_DB_HOST: mariadb
+      MESSAGE_DB_USERNAME: postal
+      MESSAGE_DB_PASSWORD: ${DB_PASSWORD}
+      MESSAGE_DB_DATABASE_NAME_PREFIX: postal
+      RAILS_SECRET_KEY: ${RAILS_SECRET_KEY}
+      MIGRATION_WAITER_ENABLED: 'true'
+      DNS_MX_RECORDS: ${POSTAL_HOSTNAME}
+      DNS_SPF_INCLUDE: spf.${POSTAL_HOSTNAME}
+      DNS_RETURN_PATH_DOMAIN: rp.${POSTAL_HOSTNAME}
+      DNS_ROUTE_DOMAIN: routes.${POSTAL_HOSTNAME}
+      DNS_TRACK_DOMAIN: track.${POSTAL_HOSTNAME}
     volumes:
-    - ${CONFIG}:/config:ro
+    - ${DATA}:/config:ro
     deploy:
       replicas: 1
   postal-smtp:
     image: ghcr.io/postalserver/postal:3.4.0
     command:
-    - postal
-    - smtp-server
+    - /bin/bash
+    - -ec
+    - |-
+      until [ -s /config/signing.key ] && nc -z -w1 mariadb 3306; do sleep 2; done
+      exec postal smtp-server
     environment:
       PORT: '2525'
       BIND_ADDRESS: 0.0.0.0
       SMTP_SERVER_PROXY_PROTOCOL: 'true'
+      POSTAL_WEB_HOSTNAME: ${POSTAL_HOSTNAME}
+      POSTAL_SMTP_HOSTNAME: ${POSTAL_HOSTNAME}
+      POSTAL_SIGNING_KEY_PATH: /config/signing.key
+      MAIN_DB_HOST: mariadb
+      MAIN_DB_USERNAME: postal
+      MAIN_DB_PASSWORD: ${DB_PASSWORD}
+      MAIN_DB_DATABASE: postal
+      MESSAGE_DB_HOST: mariadb
+      MESSAGE_DB_USERNAME: postal
+      MESSAGE_DB_PASSWORD: ${DB_PASSWORD}
+      MESSAGE_DB_DATABASE_NAME_PREFIX: postal
+      RAILS_SECRET_KEY: ${RAILS_SECRET_KEY}
+      MIGRATION_WAITER_ENABLED: 'true'
+      DNS_MX_RECORDS: ${POSTAL_HOSTNAME}
+      DNS_SPF_INCLUDE: spf.${POSTAL_HOSTNAME}
+      DNS_RETURN_PATH_DOMAIN: rp.${POSTAL_HOSTNAME}
+      DNS_ROUTE_DOMAIN: routes.${POSTAL_HOSTNAME}
+      DNS_TRACK_DOMAIN: track.${POSTAL_HOSTNAME}
     volumes:
-    - ${CONFIG}:/config:ro
+    - ${DATA}:/config:ro
     deploy:
       replicas: 1
   postal-worker:
     image: ghcr.io/postalserver/postal:3.4.0
     command:
-    - postal
-    - worker
-    environment: {}
+    - /bin/bash
+    - -ec
+    - |-
+      until [ -s /config/signing.key ] && nc -z -w1 mariadb 3306; do sleep 2; done
+      exec postal worker
+    environment:
+      POSTAL_WEB_HOSTNAME: ${POSTAL_HOSTNAME}
+      POSTAL_SMTP_HOSTNAME: ${POSTAL_HOSTNAME}
+      POSTAL_SIGNING_KEY_PATH: /config/signing.key
+      MAIN_DB_HOST: mariadb
+      MAIN_DB_USERNAME: postal
+      MAIN_DB_PASSWORD: ${DB_PASSWORD}
+      MAIN_DB_DATABASE: postal
+      MESSAGE_DB_HOST: mariadb
+      MESSAGE_DB_USERNAME: postal
+      MESSAGE_DB_PASSWORD: ${DB_PASSWORD}
+      MESSAGE_DB_DATABASE_NAME_PREFIX: postal
+      RAILS_SECRET_KEY: ${RAILS_SECRET_KEY}
+      MIGRATION_WAITER_ENABLED: 'true'
+      DNS_MX_RECORDS: ${POSTAL_HOSTNAME}
+      DNS_SPF_INCLUDE: spf.${POSTAL_HOSTNAME}
+      DNS_RETURN_PATH_DOMAIN: rp.${POSTAL_HOSTNAME}
+      DNS_ROUTE_DOMAIN: routes.${POSTAL_HOSTNAME}
+      DNS_TRACK_DOMAIN: track.${POSTAL_HOSTNAME}
     volumes:
-    - ${CONFIG}:/config:ro
+    - ${DATA}:/config:ro
+    deploy:
+      replicas: 1
+  # The postal account also gets the postal-server-N message databases each mail server creates.
+  mariadb:
+    image: docker.io/library/mariadb:11.8
+    environment:
+      MARIADB_DATABASE: postal
+      MARIADB_USER: postal
+      MARIADB_PASSWORD: ${DB_PASSWORD}
+      MARIADB_RANDOM_ROOT_PASSWORD: '1'
+    command:
+    - sh
+    - -ec
+    - |-
+      echo "GRANT ALL PRIVILEGES ON \`postal-server-%\`.* TO 'postal'@'%';" > /docker-entrypoint-initdb.d/postal-message-db.sql
+      exec docker-entrypoint.sh mariadbd
+    volumes:
+    - ${DB_DATA}:/var/lib/mysql
     deploy:
       replicas: 1

@@ -2,8 +2,7 @@
 x-nex:
   name: Open Archiver
   summary: Search and manage an independent mail archive
-  description: Needs an external PostgreSQL database and a Redis-compatible service. Meilisearch runs inside
-    this app. Keep mail ingestion and archive access on a trusted HTTPS endpoint.
+  description: Includes its own PostgreSQL database, Redis queue and Meilisearch index. Keep mail ingestion and archive access on a trusted HTTPS endpoint.
   category: communication
   website: https://github.com/LogicLabs-OU/OpenArchiver
   source: https://github.com/LogicLabs-OU/OpenArchiver
@@ -20,16 +19,16 @@ x-nex:
       label: Public URL
       help: Full browser-facing URL, including scheme and any nonstandard port, for example
         https://archive.example.com. Form submissions from any other address are refused.
-    DATABASE_URL:
-      label: PostgreSQL connection URL
+    DB_PASSWORD:
+      label: Database password
       type: password
-      help: Full URL of an empty, prepared database, for example postgresql://user:password@db-host:5432/archive.
-        Tables are created on first start.
-    REDIS_URL:
-      label: Redis connection URL
+      generate: {format: alnum, length: 32}
+      help: Use Generate. Password of the bundled PostgreSQL account. Letters and digits only.
+    REDIS_PASSWORD:
+      label: Redis password
       type: password
-      help: URL of a Redis-compatible service, for example redis://:password@redis-host:6379. Use rediss:// for
-        TLS. Use a password made of letters and digits only.
+      generate: {format: alnum, length: 32}
+      help: Use Generate. Password of the bundled Redis service. Letters and digits only.
     MEILI_MASTER_KEY:
       label: Search master key
       type: password
@@ -49,6 +48,12 @@ x-nex:
     SEARCH_DATA:
       label: Search index
       help: Choose This host. Stores the Meilisearch index. Include this folder in stopped backups.
+    DB_DATA:
+      label: PostgreSQL data
+      help: Keep this folder on This host and back it up with the app stopped.
+    REDIS_DATA:
+      label: Redis data
+      help: Keep this folder on This host and back it up with the app stopped.
     PORT:
       label: Web port
       help: The app listens on TCP port 3000 on its default Docker network. Nex does not publish it on host
@@ -61,21 +66,6 @@ services:
     - -ec
     command:
     - |-
-      # The app reads REDIS_HOST/REDIS_PORT/REDIS_PASSWORD, not a URL; split the URL.
-      case "$$REDIS_URL" in rediss://*) export REDIS_TLS_ENABLED=true ;; esac
-      rest="$${REDIS_URL#*://}"
-      rest="$${rest%%/*}"
-      case "$$rest" in
-        *@*) auth="$${rest%@*}"; rest="$${rest##*@}" ;;
-        *) auth="" ;;
-      esac
-      case "$$auth" in
-        *:*) [ -n "$${auth%%:*}" ] && export REDIS_USER="$${auth%%:*}"; export REDIS_PASSWORD="$${auth#*:}" ;;
-        ?*) export REDIS_PASSWORD="$$auth" ;;
-      esac
-      export REDIS_HOST="$${rest%:*}"
-      case "$$rest" in *:*) export REDIS_PORT="$${rest##*:}" ;; *) export REDIS_PORT=6379 ;; esac
-      unset REDIS_URL
       # The backend exits if Meilisearch is not answering yet.
       i=0
       until wget -q -O /dev/null http://search:7700/health; do
@@ -89,8 +79,11 @@ services:
       PORT_BACKEND: '4000'
       APP_URL: ${APP_URL}
       ORIGIN: ${APP_URL}
-      DATABASE_URL: ${DATABASE_URL}
-      REDIS_URL: ${REDIS_URL}
+      DATABASE_URL: postgresql://open_archiver:${DB_PASSWORD}@postgres:5432/open_archiver
+      REDIS_HOST: redis
+      REDIS_PORT: '6379'
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+      REDIS_TLS_ENABLED: 'false'
       MEILI_HOST: http://search:7700
       MEILI_MASTER_KEY: ${MEILI_MASTER_KEY}
       JWT_SECRET: ${JWT_SECRET}
@@ -106,12 +99,34 @@ services:
     deploy:
       replicas: 1
   search:
-    image: docker.io/getmeili/meilisearch:latest
+    image: docker.io/getmeili/meilisearch:v1
     environment:
       MEILI_MASTER_KEY: ${MEILI_MASTER_KEY}
       MEILI_ENV: production
       MEILI_NO_ANALYTICS: 'true'
     volumes:
     - ${SEARCH_DATA}:/meili_data
+    deploy:
+      replicas: 1
+  postgres:
+    image: docker.io/library/postgres:18
+    environment:
+      POSTGRES_DB: open_archiver
+      POSTGRES_USER: open_archiver
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+    volumes:
+    - ${DB_DATA}:/var/lib/postgresql
+    deploy:
+      replicas: 1
+  redis:
+    image: docker.io/library/redis:8
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+    command:
+    - sh
+    - -ec
+    - exec docker-entrypoint.sh redis-server --appendonly yes --requirepass "$$REDIS_PASSWORD"
+    volumes:
+    - ${REDIS_DATA}:/data
     deploy:
       replicas: 1

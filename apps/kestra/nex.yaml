@@ -2,7 +2,7 @@
 x-nex:
   name: Kestra
   summary: Run workflows in a single-node orchestration service
-  description: Prepare PostgreSQL with a dedicated database account. Sign in with the configured credentials
+  description: Includes its own PostgreSQL database. Sign in with the configured credentials
     on a trusted network or through HTTPS. Use task runners that do not require Docker host access.
   category: development
   website: https://kestra.io
@@ -20,12 +20,6 @@ x-nex:
   works_with:
   - postgresql
   options:
-    JDBC_URL:
-      label: Jdbc Url
-      help: Enter jdbc:postgresql://host:5432/database for the prepared database.
-    DB_USER:
-      label: Db User
-      help: Database user with permission to run migrations.
     ADMIN_EMAIL:
       label: Initial administrator email
       help: Email address for initial application sign-in.
@@ -35,8 +29,9 @@ x-nex:
       type: password
     DB_PASSWORD:
       label: Database password
-      help: Use a database password safe in a YAML plain scalar, such as an alphanumeric password.
       type: password
+      generate: {format: alnum, length: 32}
+      help: Use Generate. Password of the bundled PostgreSQL account. Letters and digits only.
     PORT:
       label: Web port
       help: The app listens on TCP port 8080 on its default Docker network. Nex does not publish it on host
@@ -49,12 +44,15 @@ x-nex:
       label: Task working directory
       help: Select This host. Used by compatible task runners for working files. Include this folder in
         a stopped Nex backup.
+    DB_DATA:
+      label: PostgreSQL data
+      help: Keep this folder on This host and back it up with the app stopped.
 services:
   kestra:
     image: kestra/kestra:latest
     environment:
-      KESTRA_CONFIGURATION: "datasources:\n  postgres:\n    url: ${JDBC_URL}\n    driverClassName: org.postgresql.Driver\n\
-        \    username: ${DB_USER}\n    password: ${DB_PASSWORD}\nkestra:\n  server:\n    basic-auth:\n\
+      KESTRA_CONFIGURATION: "datasources:\n  postgres:\n    url: jdbc:postgresql://postgres:5432/kestra\n    driverClassName: org.postgresql.Driver\n\
+        \    username: kestra\n    password: ${DB_PASSWORD}\nkestra:\n  server:\n    basic-auth:\n\
         \      enabled: true\n      username: ${ADMIN_EMAIL}\n      password: ${ADMIN_PASSWORD}\n  repository:\n\
         \    type: postgres\n  queue:\n    type: postgres\n  storage:\n    type: local\n    local:\n \
         \     base-path: /app/storage\n  tasks:\n    tmp-dir:\n      path: /app/work\n"
@@ -70,5 +68,15 @@ services:
     volumes:
     - ${DATA}:/app/storage
     - ${WORK}:/app/work
+    deploy:
+      replicas: 1
+  postgres:
+    image: docker.io/library/postgres:18
+    environment:
+      POSTGRES_DB: kestra
+      POSTGRES_USER: kestra
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+    volumes:
+    - ${DB_DATA}:/var/lib/postgresql
     deploy:
       replicas: 1

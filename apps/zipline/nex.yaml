@@ -2,7 +2,7 @@
 x-nex:
   name: Zipline
   summary: Upload and organize shareable files
-  description: Create a PostgreSQL database and complete initial administrator setup on a trusted network.
+  description: Includes its own PostgreSQL database. Complete initial administrator setup on a trusted network.
     Use HTTPS for share URLs and upload clients.
   category: tools
   website: https://github.com/diced/zipline
@@ -17,14 +17,12 @@ x-nex:
     service: zipline
     scheme: http
     port: 3000
-  works_with:
-  - postgresql
   options:
-    DATABASE_URL:
-      label: Database connection string
-      help: Create the database and its dedicated user first. Supply a complete PostgreSQL URI with a
-        percent-encoded password. Nex applications can use the database app connection name and port 5432.
+    DB_PASSWORD:
+      label: Database password
       type: password
+      generate: {format: alnum, length: 32}
+      help: Use Generate. Password of the bundled PostgreSQL account. Letters and digits only.
     SESSION_SECRET:
       label: Session signing secret
       help: Use Generate, which makes 32 letters and digits. It must be at least 32 characters. If Generate
@@ -44,11 +42,14 @@ x-nex:
     THEMES:
       label: Themes
       help: Select This host. Stores custom themes. Include this folder in a stopped Nex backup.
+    DB_DATA:
+      label: PostgreSQL data
+      help: Keep this folder on This host and back it up with the app stopped.
 services:
   zipline:
     image: ghcr.io/diced/zipline:latest
     environment:
-      DATABASE_URL: ${DATABASE_URL}
+      DATABASE_URL: postgresql://zipline:${DB_PASSWORD}@postgres:5432/zipline
       CORE_SECRET: ${SESSION_SECRET}
       CORE_HOSTNAME: 0.0.0.0
       CORE_PORT: '3000'
@@ -60,5 +61,15 @@ services:
     - ${DATA}:/zipline/uploads
     - ${PUBLIC}:/zipline/public
     - ${THEMES}:/zipline/themes
+    deploy:
+      replicas: 1
+  postgres:
+    image: docker.io/library/postgres:18
+    environment:
+      POSTGRES_DB: zipline
+      POSTGRES_USER: zipline
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+    volumes:
+    - ${DB_DATA}:/var/lib/postgresql
     deploy:
       replicas: 1

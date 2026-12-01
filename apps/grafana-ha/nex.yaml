@@ -3,8 +3,8 @@ x-nex:
   name: Grafana HA
   summary: Run load-balanced Grafana dashboards with shared PostgreSQL
   description: >-
-    Grafana OSS dashboard replicas use the same external PostgreSQL database. Provision an empty database
-    first, then start one copy and sign in to initialize it. Raise Copies in Basics and publish the web port
+    Grafana OSS dashboard replicas share the PostgreSQL database included with this app. Start one copy
+    and sign in to initialize it, then raise Copies in Basics and publish the web port
     through the Docker network. This package disables Grafana Alerting and Live. Dashboard data, accounts and
     data source settings live in PostgreSQL. Specify custom plugins in the package settings so each copy
     installs the same versions on startup.
@@ -26,21 +26,14 @@ x-nex:
     PUBLIC_URL:
       label: Public web URL
       help: Full browser URL with scheme and port as needed. Use the TLS-terminating proxy URL when one is configured.
-    DB_HOST:
-      label: PostgreSQL address
-      help: DNS name and port reachable from every eligible Nex node, such as postgres.example.internal:5432.
-    DB_NAME:
-      label: PostgreSQL database
-      help: Pre-create a dedicated database. Back it up with the Grafana signing secret.
-    DB_USER:
-      label: PostgreSQL user
-      help: This account must be able to create and migrate Grafana tables in the dedicated database.
     DB_PASSWORD:
-      label: PostgreSQL password
+      label: Database password
       type: password
-    DB_SSL_MODE:
-      label: PostgreSQL TLS mode
-      help: Use verify-full when the server certificate chains to a trusted CA. The default require encrypts traffic without verifying the hostname. Use disable only on a trusted private network.
+      generate: {format: alnum, length: 32}
+      help: Use Generate. Password of the bundled PostgreSQL account. Letters and digits only.
+    DB_DATA:
+      label: PostgreSQL data
+      help: Keep this folder on This host and back it up, with the Grafana signing secret, while the app is stopped.
     APP_SECRET:
       label: Grafana signing and encryption secret
       type: password
@@ -61,11 +54,11 @@ services:
     environment:
       GF_SERVER_ROOT_URL: "${PUBLIC_URL}"
       GF_DATABASE_TYPE: postgres
-      GF_DATABASE_HOST: "${DB_HOST}"
-      GF_DATABASE_NAME: "${DB_NAME}"
-      GF_DATABASE_USER: "${DB_USER}"
+      GF_DATABASE_HOST: postgres:5432
+      GF_DATABASE_NAME: grafana_ha
+      GF_DATABASE_USER: grafana_ha
       GF_DATABASE_PASSWORD: "${DB_PASSWORD}"
-      GF_DATABASE_SSL_MODE: "${DB_SSL_MODE:-require}"
+      GF_DATABASE_SSL_MODE: disable
       GF_DATABASE_MIGRATION_LOCKING: "true"
       GF_SECURITY_SECRET_KEY: "${APP_SECRET}"
       GF_PLUGINS_PREINSTALL_SYNC: "${PLUGINS:-}"
@@ -78,5 +71,15 @@ services:
       GF_LIVE_MAX_CONNECTIONS: "0"
     ports:
       - "${PORT:-3000}:3000/tcp"
+    deploy:
+      replicas: 1
+  postgres:
+    image: docker.io/library/postgres:18
+    environment:
+      POSTGRES_DB: grafana_ha
+      POSTGRES_USER: grafana_ha
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+    volumes:
+    - ${DB_DATA}:/var/lib/postgresql
     deploy:
       replicas: 1

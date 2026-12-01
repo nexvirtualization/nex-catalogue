@@ -2,7 +2,7 @@
 x-nex:
   name: PeerTube
   summary: Publish and federate a video site
-  description: Provide prepared PostgreSQL and Redis services and a stable HTTPS video hostname. Read
+  description: Includes its own PostgreSQL and Redis. Provide a stable HTTPS video hostname. Read
     the administrator setup logs on a trusted network and configure federation and transcoding before
     opening access.
   category: media
@@ -18,19 +18,16 @@ x-nex:
     PEERTUBE_WEBSERVER_HOSTNAME:
       label: Public instance hostname
       help: DNS hostname of the HTTPS endpoint.
-    PEERTUBE_DB_HOSTNAME:
-      label: PostgreSQL hostname
-      help: Reachable database host.
-    PEERTUBE_DB_USERNAME:
-      label: Database username
-      help: Prepared database account.
-    PEERTUBE_DB_PASSWORD:
+    DB_PASSWORD:
       label: Database password
       type: password
-      help: Password for the database account.
-    PEERTUBE_REDIS_HOSTNAME:
-      label: Redis hostname
-      help: Reachable Redis host.
+      generate: {format: alnum, length: 32}
+      help: Use Generate. Password of the bundled PostgreSQL account. Letters and digits only.
+    REDIS_PASSWORD:
+      label: Redis password
+      type: password
+      generate: {format: alnum, length: 32}
+      help: Use Generate. Password of the bundled Redis cache and queue. Letters and digits only.
     PEERTUBE_SECRET:
       label: Application signing secret
       type: password
@@ -45,6 +42,12 @@ x-nex:
       label: Web port
       help: The app listens on TCP port 9000 on its default Docker network. Nex does not publish it on host
         addresses.
+    DB_DATA:
+      label: PostgreSQL data
+      help: Keep this folder on This host and back it up with the app stopped.
+    REDIS_DATA:
+      label: Redis data
+      help: Keep this folder on This host and back it up with the app stopped.
 services:
   peertube:
     image: docker.io/chocobozzz/peertube:v8.3.2
@@ -53,15 +56,41 @@ services:
       PEERTUBE_WEBSERVER_PORT: '443'
       PEERTUBE_DB_SSL: 'false'
       PEERTUBE_WEBSERVER_HOSTNAME: ${PEERTUBE_WEBSERVER_HOSTNAME}
-      PEERTUBE_DB_HOSTNAME: ${PEERTUBE_DB_HOSTNAME}
-      PEERTUBE_DB_USERNAME: ${PEERTUBE_DB_USERNAME}
-      PEERTUBE_DB_PASSWORD: ${PEERTUBE_DB_PASSWORD}
-      PEERTUBE_REDIS_HOSTNAME: ${PEERTUBE_REDIS_HOSTNAME}
+      PEERTUBE_DB_HOSTNAME: postgres
+      PEERTUBE_DB_PORT: '5432'
+      PEERTUBE_DB_NAME: peertube
+      PEERTUBE_DB_SUFFIX: ''
+      PEERTUBE_DB_USERNAME: peertube
+      PEERTUBE_DB_PASSWORD: ${DB_PASSWORD}
+      PEERTUBE_REDIS_HOSTNAME: redis
+      PEERTUBE_REDIS_AUTH: ${REDIS_PASSWORD}
       PEERTUBE_SECRET: ${PEERTUBE_SECRET}
     volumes:
     - ${DATA}:/data
     - ${CONFIG}:/config
     ports:
     - ${PORT:-9000}:9000/tcp
+    deploy:
+      replicas: 1
+  postgres:
+    image: docker.io/library/postgres:18
+    environment:
+      POSTGRES_DB: peertube
+      POSTGRES_USER: peertube
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+    volumes:
+    - ${DB_DATA}:/var/lib/postgresql
+    deploy:
+      replicas: 1
+  redis:
+    image: docker.io/library/redis:8
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+    command:
+    - sh
+    - -ec
+    - exec docker-entrypoint.sh redis-server --appendonly yes --requirepass "$$REDIS_PASSWORD"
+    volumes:
+    - ${REDIS_DATA}:/data
     deploy:
       replicas: 1

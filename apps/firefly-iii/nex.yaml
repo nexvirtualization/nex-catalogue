@@ -2,15 +2,15 @@
 x-nex:
   name: Firefly III
   summary: Track budgets and personal transactions
-  description: Provision MySQL or MariaDB, then create your first user. Include uploaded files and the application
-    key in backups.
+  description: Includes its own MariaDB database. Create your first user after setup. Include uploaded files,
+    the MariaDB data and the application key in backups.
   category: finance
   website: https://firefly-iii.org/
   source: https://github.com/firefly-iii/firefly-iii
   docs: https://docs.firefly-iii.org/how-to/firefly-iii/installation/docker/
   primary_service: firefly-iii
-  post_install: Provision MySQL or MariaDB, then create your first user. Include uploaded files and the application
-    key in backups.
+  post_install: Create your first user. Include uploaded files, the MariaDB data and the application key in
+    backups.
   license: AGPL-3.0
   architectures:
   - amd64
@@ -28,22 +28,11 @@ x-nex:
     PUBLIC_URL:
       label: Public url
       help: Full browser-facing URL, including scheme and any nonstandard port.
-    DB_HOST:
-      label: Db host
-      help: Hostname or Nex connection name of the database service.
-    DB_PORT:
-      label: Db port
-      help: Enter the deployment value described in the upstream setup guide.
-    DB_NAME:
-      label: Db name
-      help: Enter the deployment value described in the upstream setup guide.
-    DB_USER:
-      label: Db user
-      help: Enter the deployment value described in the upstream setup guide.
     DB_PASSWORD:
-      label: Db password
-      help: Use the credential or secret required by the upstream configuration.
+      label: Database password
       type: password
+      generate: {format: alnum, length: 32}
+      help: Use Generate. Password of the bundled MariaDB account. Letters and digits only.
     PORT:
       label: HTTP port
       help: The app listens on TCP port 8080 on its default Docker network. Nex does not publish it on host
@@ -51,6 +40,9 @@ x-nex:
     UPLOADS:
       label: Uploaded records
       help: Managed directory mounted at /var/www/html/storage/upload. Choose storage writable by the application.
+    DB_DATA:
+      label: MariaDB data
+      help: Keep this folder on This host and back it up with the app stopped.
 services:
   firefly-iii:
     image: docker.io/fireflyiii/core:latest
@@ -63,10 +55,21 @@ services:
       APP_KEY: ${APP_KEY}
       APP_URL: ${PUBLIC_URL}
       DB_CONNECTION: mysql
-      DB_HOST: ${DB_HOST}
-      DB_PORT: ${DB_PORT:-3306}
-      DB_DATABASE: ${DB_NAME:-firefly}
-      DB_USERNAME: ${DB_USER}
+      DB_HOST: mariadb
+      DB_PORT: '3306'
+      DB_DATABASE: firefly
+      DB_USERNAME: firefly
       DB_PASSWORD: ${DB_PASSWORD}
+    deploy:
+      replicas: 1
+  mariadb:
+    image: docker.io/library/mariadb:11.8
+    environment:
+      MARIADB_RANDOM_ROOT_PASSWORD: '1'
+      MARIADB_DATABASE: firefly
+      MARIADB_USER: firefly
+      MARIADB_PASSWORD: ${DB_PASSWORD}
+    volumes:
+    - ${DB_DATA}:/var/lib/mysql
     deploy:
       replicas: 1

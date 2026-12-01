@@ -2,17 +2,19 @@
 x-nex:
   name: Tianji
   summary: Web analytics, server status, and uptime monitoring application
-  description: Web analytics, server status, and uptime monitoring application.
+  description: Web analytics, server status, and uptime monitoring application. Includes its own PostgreSQL
+    database.
   category: monitoring
   source: https://github.com/msgbyte/tianji
   website: https://tianji.dev/
   docs: https://tianji.msgbyte.com/docs/install/docker-compose
   primary_service: tianji
   options:
-    DATABASE_URL:
-      label: Database url
+    DB_PASSWORD:
+      label: Database password
       type: password
-      help: Use a unique value and keep it with the application backups.
+      generate: {format: alnum, length: 32}
+      help: Use Generate. Password of the bundled PostgreSQL account. Letters and digits only.
     JWT_SECRET:
       label: Jwt secret
       type: password
@@ -23,7 +25,10 @@ x-nex:
       label: Port 12345/tcp
       help: The app listens on TCP port 12345 on its default Docker network. Nex does not publish it on host
         addresses.
-  post_install: Provision a PostgreSQL database using its own user. Sign in on a trusted network and replace
+    DB_DATA:
+      label: PostgreSQL data
+      help: Keep this folder on This host and back it up with the app stopped.
+  post_install: Sign in on a trusted network and replace
     the upstream initial administrator password.
   web:
     port: 12345
@@ -33,9 +38,19 @@ services:
     deploy:
       replicas: 1
     environment:
-      DATABASE_URL: ${DATABASE_URL}
+      DATABASE_URL: postgresql://tianji:${DB_PASSWORD}@postgres:5432/tianji
       JWT_SECRET: ${JWT_SECRET}
       ALLOW_REGISTER: 'false'
       PUBLIC_URL: ${PUBLIC_URL}
     ports:
     - ${PORT:-12345}:12345/tcp
+  postgres:
+    image: docker.io/library/postgres:18
+    environment:
+      POSTGRES_DB: tianji
+      POSTGRES_USER: tianji
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+    volumes:
+    - ${DB_DATA}:/var/lib/postgresql
+    deploy:
+      replicas: 1

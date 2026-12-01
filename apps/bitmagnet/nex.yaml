@@ -2,15 +2,14 @@
 x-nex:
   name: bitmagnet
   summary: Index BitTorrent metadata and browse search results
-  description: Provision PostgreSQL for metadata and a Redis queue. Publish the DHT listener only where your
+  description: Includes its own PostgreSQL database. Publish the DHT listener only where your
     network permits the service.
   category: downloads
   website: https://bitmagnet.io
   source: https://github.com/bitmagnet-io/bitmagnet
   docs: https://bitmagnet.io/setup/
   primary_service: bitmagnet
-  post_install: Provision PostgreSQL for metadata and a Redis queue. Publish the DHT listener only where
-    your network permits the service.
+  post_install: Publish the DHT listener only where your network permits the service.
   license: MIT
   architectures:
   - amd64
@@ -18,22 +17,14 @@ x-nex:
   web:
     port: 3333
   options:
-    DB_HOST:
-      label: Db host
-      help: Hostname or Nex connection name of the database service.
-    DB_NAME:
-      label: Db name
-      help: Enter the deployment value described in the upstream setup guide.
-    DB_USER:
-      label: Db user
-      help: Enter the deployment value described in the upstream setup guide.
     DB_PASSWORD:
-      label: Db password
-      help: Use the credential or secret required by the upstream configuration.
+      label: Database password
       type: password
-    REDIS_ADDRESS:
-      label: Redis address
-      help: Enter the deployment value described in the upstream setup guide.
+      generate: {format: alnum, length: 32}
+      help: Use Generate. Password of the bundled PostgreSQL account. Letters and digits only.
+    DB_DATA:
+      label: PostgreSQL data
+      help: Keep this folder on This host and back it up with the app stopped.
     PORT:
       label: HTTP port
       help: The app listens on TCP port 3333 on its default Docker network. Nex does not publish it on host
@@ -49,16 +40,25 @@ services:
     - ${PORT:-3333}:3333/tcp
     - ${DHT_UDP_PORT:-3334}:3334/udp
     environment:
-      POSTGRES_HOST: ${DB_HOST}
-      POSTGRES_NAME: ${DB_NAME:-bitmagnet}
-      POSTGRES_USER: ${DB_USER}
+      POSTGRES_HOST: postgres
+      POSTGRES_NAME: bitmagnet
+      POSTGRES_USER: bitmagnet
       POSTGRES_PASSWORD: ${DB_PASSWORD}
-      REDIS_ADDR: ${REDIS_ADDRESS}
     command:
     - worker
     - run
     - --keys=http_server
     - --keys=queue_server
     - --keys=dht_crawler
+    deploy:
+      replicas: 1
+  postgres:
+    image: docker.io/library/postgres:18
+    environment:
+      POSTGRES_DB: bitmagnet
+      POSTGRES_USER: bitmagnet
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+    volumes:
+    - ${DB_DATA}:/var/lib/postgresql
     deploy:
       replicas: 1

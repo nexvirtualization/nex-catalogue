@@ -2,7 +2,7 @@
 x-nex:
   name: SuperTokens
   summary: Provide authentication primitives for compatible applications
-  description: Connect a prepared PostgreSQL database. Keep the Core API private and give the application
+  description: Includes its own PostgreSQL database. Keep the Core API private and give the application
     backend the same API key.
   category: security
   website: https://github.com/supertokens/supertokens-core
@@ -12,10 +12,14 @@ x-nex:
   scalable: false
   license: Apache-2.0 core; commercial enterprise modules
   options:
-    POSTGRESQL_CONNECTION_URI:
-      label: PostgreSQL connection URL
+    DB_PASSWORD:
+      label: Database password
       type: password
-      help: Supply the full connection URL for a prepared database on a reachable network.
+      generate: {format: alnum, length: 32}
+      help: Use Generate. Password of the bundled PostgreSQL account. Letters and digits only.
+    DB_DATA:
+      label: PostgreSQL data
+      help: Keep this folder on This host and back it up with the app stopped.
     API_KEYS:
       label: Core API key
       type: password
@@ -28,9 +32,19 @@ services:
   supertokens:
     image: docker.io/supertokens/supertokens-postgresql:latest
     environment:
-      POSTGRESQL_CONNECTION_URI: ${POSTGRESQL_CONNECTION_URI}
+      POSTGRESQL_CONNECTION_URI: postgresql://supertokens:${DB_PASSWORD}@postgres:5432/supertokens
       API_KEYS: ${API_KEYS}
     ports:
     - ${PORT:-3567}:3567/tcp
+    deploy:
+      replicas: 1
+  postgres:
+    image: docker.io/library/postgres:18
+    environment:
+      POSTGRES_DB: supertokens
+      POSTGRES_USER: supertokens
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+    volumes:
+    - ${DB_DATA}:/var/lib/postgresql
     deploy:
       replicas: 1

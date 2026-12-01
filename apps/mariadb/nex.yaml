@@ -38,7 +38,7 @@ x-nex:
       help: Choose This host and one eligible host. Back up the data before updating.
 services:
   mariadb:
-    image: docker.io/library/mariadb:latest
+    image: docker.io/library/mariadb:11.8
     ports:
       - ${PORT:-3306}:3306/tcp
     environment:

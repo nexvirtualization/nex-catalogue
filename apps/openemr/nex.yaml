@@ -2,9 +2,8 @@
 x-nex:
   name: OpenEMR
   summary: Run a practice records and scheduling system
-  description: Provide a dedicated OpenEMR-compatible MariaDB instance and its bootstrap administrator
-    credential. Use the generated site password when signing in for the first time. Use a trusted HTTPS
-    endpoint and protect backups of both the database and the site files.
+  description: Includes its own MariaDB database. Use the generated site password when signing in for the
+    first time. Use a trusted HTTPS endpoint and protect backups of both the database and the site files.
   category: management
   website: https://www.open-emr.org/
   source: https://github.com/openemr/openemr
@@ -18,29 +17,21 @@ x-nex:
     service: openemr
     scheme: https
     port: 443
-  works_with:
-  - mariadb
   options:
-    DB_HOST:
-      label: Db Host
-      help: Host or Nex app DNS name for your dedicated MariaDB instance.
-    DB_NAME:
-      label: Db Name
-      help: Database name provisioned by OpenEMR.
-    DB_USER:
-      label: Db User
-      help: Database account for normal OpenEMR operations.
     ADMIN_USERNAME:
       label: Admin Username
       help: First OpenEMR administrator username.
-    DB_BOOTSTRAP_PASSWORD:
-      label: MariaDB bootstrap password
-      help: Password of the initial administrator on the dedicated OpenEMR database server.
+    DB_ROOT_PASSWORD:
+      label: Database administrator password
       type: password
+      generate: {format: alnum, length: 32}
+      help: Use Generate. Password of the bundled MariaDB root account, which OpenEMR uses to create its
+        database. Letters and digits only.
     DB_PASSWORD:
-      label: OpenEMR database account password
-      help: Use Generate to create a unique secret for this installation.
+      label: Database password
       type: password
+      generate: {format: alnum, length: 32}
+      help: Use Generate. Password of the bundled MariaDB account OpenEMR runs as. Letters and digits only.
     ADMIN_PASSWORD:
       label: Administrator password
       help: Use Generate to create a unique secret for this installation.
@@ -57,14 +48,17 @@ x-nex:
       label: Application logs
       help: Select This host. Stores logs that may contain sensitive operational information. Include
         this folder in a stopped Nex backup.
+    DB_DATA:
+      label: MariaDB data
+      help: Keep this folder on This host and back it up with the app stopped.
 services:
   openemr:
     image: openemr/openemr:latest
     environment:
-      MYSQL_HOST: ${DB_HOST}
-      MYSQL_ROOT_PASS: ${DB_BOOTSTRAP_PASSWORD}
-      MYSQL_DATABASE: ${DB_NAME:-openemr}
-      MYSQL_USER: ${DB_USER:-openemr}
+      MYSQL_HOST: mariadb
+      MYSQL_ROOT_PASS: ${DB_ROOT_PASSWORD}
+      MYSQL_DATABASE: openemr
+      MYSQL_USER: openemr
       MYSQL_PASS: ${DB_PASSWORD}
       OE_USER: ${ADMIN_USERNAME:-admin}
       OE_PASS: ${ADMIN_PASSWORD}
@@ -73,5 +67,17 @@ services:
     volumes:
     - ${DATA}:/var/www/localhost/htdocs/openemr/sites
     - ${LOGS}:/var/log
+    deploy:
+      replicas: 1
+  mariadb:
+    image: docker.io/library/mariadb:11.8
+    command:
+    - mariadbd
+    - --character-set-server=utf8mb4
+    environment:
+      MARIADB_ROOT_PASSWORD: ${DB_ROOT_PASSWORD}
+      MARIADB_AUTO_UPGRADE: '1'
+    volumes:
+    - ${DB_DATA}:/var/lib/mysql
     deploy:
       replicas: 1

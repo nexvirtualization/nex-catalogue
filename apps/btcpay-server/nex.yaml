@@ -2,17 +2,17 @@
 x-nex:
   name: BTCPay Server
   summary: Process Bitcoin payments with a self-hosted checkout
-  description: Prepare PostgreSQL and a private NBXplorer service connected to Bitcoin Core on the selected
-    network. Mount the NBXplorer cookie, restrict direct access to the web port, and terminate HTTPS at a
-    trusted proxy. Verify chain synchronization before accepting payments.
+  description: Includes its own PostgreSQL database, NBXplorer and a pruned Bitcoin Core node wired together
+    with cookie authentication. Restrict direct access to the web port and terminate HTTPS at a trusted proxy.
+    Verify chain synchronization before accepting payments.
   category: finance
   website: https://btcpayserver.org/
   source: https://github.com/btcpayserver/btcpayserver
   docs: https://github.com/btcpayserver/btcpayserver-docker/blob/master/docker-compose-generator/docker-fragments/btcpayserver.yml
   primary_service: btcpay-server
-  post_install: Prepare PostgreSQL and a private NBXplorer service connected to Bitcoin Core on the selected
-    network. Mount the NBXplorer cookie, restrict direct access to the web port, and terminate HTTPS at a
-    trusted proxy. Verify chain synchronization before accepting payments.
+  post_install: Bitcoin Core downloads and verifies the whole chain before BTCPay Server can accept payments;
+    on mainnet this takes from hours to days and BTCPay Server shows the progress. Create the administrator
+    account first, terminate HTTPS at a trusted proxy and keep the web port private until then.
   license: MIT
   architectures:
   - amd64
@@ -20,19 +20,20 @@ x-nex:
   web:
     port: 49392
   options:
-    POSTGRES_CONNECTION:
-      label: PostgreSQL connection string
-      help: Use the format Host=postgres;Port=5432;Username=btcpay;Password=…;Database=btcpay.
+    DB_PASSWORD:
+      label: Database password
       type: password
+      generate: {format: alnum, length: 32}
+      help: Use Generate. Password of the bundled PostgreSQL account. Letters and digits only.
     BITCOIN_NETWORK:
       label: Bitcoin network
-      help: Network NBXplorer and Bitcoin Core run on, either mainnet, testnet or regtest. Leave empty for
-        mainnet.
-    NBXPLORER_URL:
-      label: NBXplorer address
-      help: Full http:// or https:// address of the private NBXplorer service, for example http://nbxplorer:32838/.
-        Leave empty for http://nbxplorer:32838/. BTCPay Server starts without it but cannot process payments
-        until NBXplorer answers.
+      help: Network Bitcoin Core, NBXplorer and BTCPay Server run on, either mainnet, testnet or signet. Leave
+        empty for mainnet. Changing it later starts a new chain and a new NBXplorer database.
+    BITCOIN_PRUNE:
+      label: Block storage limit (MiB)
+      help: Bitcoin Core keeps at most this many MiB of old blocks, at least 550. Leave empty for 25000, as
+        btcpayserver-docker's opt-save-storage-xs fragment uses. Enter 0 to keep the full chain (over 700 GB on
+        mainnet).
     PORT:
       label: HTTP port
       help: The app listens on TCP port 49392 on its default Docker network. Nex does not publish it on host
@@ -43,26 +44,78 @@ x-nex:
     PLUGINS:
       label: Installed plugins
       help: Managed directory mounted at /root/.btcpayserver/Plugins. Choose storage writable by the application.
-    EXPLORER_AUTH:
-      label: NBXplorer credential directory
-      help: Managed directory containing the matching private NBXplorer .cookie file.
+    NBXPLORER_DATA:
+      label: NBXplorer data
+      help: Managed directory for NBXplorer state and its authentication cookie, which BTCPay Server reads.
+    BITCOIN_DATA:
+      label: Bitcoin Core data
+      help: Managed directory for blocks, chain state and the RPC cookie, which NBXplorer reads. Size it for the
+        block storage limit plus about 15 GB of chain state on mainnet.
+    DB_DATA:
+      label: PostgreSQL data
+      help: Keep this folder on This host and back it up with the app stopped.
 services:
   btcpay-server:
-    image: docker.io/btcpayserver/btcpayserver:2.4.6
+    image: docker.io/btcpayserver/btcpayserver:2.4.7
     ports:
     - ${PORT:-49392}:49392/tcp
     volumes:
     - ${DATA}:/datadir
     - ${PLUGINS}:/root/.btcpayserver/Plugins
-    - ${EXPLORER_AUTH}:/nbxplorer:ro
+    # NBXplorer writes its cookie under <network>/.cookie here, where BTCPay Server looks by default.
+    - ${NBXPLORER_DATA}:/root/.nbxplorer
     environment:
-      BTCPAY_POSTGRES: ${POSTGRES_CONNECTION}
+      BTCPAY_POSTGRES: Host=postgres;Port=5432;Username=btcpay;Password=${DB_PASSWORD};Database=btcpay
+      BTCPAY_EXPLORERPOSTGRES: Host=postgres;Port=5432;Username=btcpay;Password=${DB_PASSWORD};Application Name=btcpayserver;MaxPoolSize=80;Database=nbxplorer${BITCOIN_NETWORK:-mainnet}
       BTCPAY_NETWORK: ${BITCOIN_NETWORK:-mainnet}
       BTCPAY_BIND: 0.0.0.0:49392
       BTCPAY_CHAINS: btc
-      BTCPAY_BTCEXPLORERURL: ${NBXPLORER_URL:-http://nbxplorer:32838/}
-      BTCPAY_BTCEXPLORERCOOKIEFILE: /nbxplorer/.cookie
+      BTCPAY_BTCEXPLORERURL: http://nbxplorer:32838/
       BTCPAY_XFORWARDEDPROTO: https
       BTCPAY_DEBUGLOG: btcpay.log
+    deploy:
+      replicas: 1
+  nbxplorer:
+    image: docker.io/nicolasdorier/nbxplorer:2.6.23
+    environment:
+      NBXPLORER_NETWORK: ${BITCOIN_NETWORK:-mainnet}
+      NBXPLORER_BIND: 0.0.0.0:32838
+      NBXPLORER_TRIMEVENTS: '10000'
+      NBXPLORER_SIGNALFILESDIR: /datadir
+      NBXPLORER_CHAINS: btc
+      NBXPLORER_BTCRPCURL: http://bitcoind:43782/
+      NBXPLORER_BTCNODEENDPOINT: bitcoind:39388
+      # Creates this database on first start; RPC uses Bitcoin Core's cookie from the shared data folder.
+      NBXPLORER_POSTGRES: Host=postgres;Port=5432;Username=btcpay;Password=${DB_PASSWORD};Application Name=nbxplorer;MaxPoolSize=20;Database=nbxplorer${BITCOIN_NETWORK:-mainnet}
+    volumes:
+    - ${NBXPLORER_DATA}:/datadir
+    - ${BITCOIN_DATA}:/root/.bitcoin:ro
+    deploy:
+      replicas: 1
+  bitcoind:
+    image: docker.io/btcpayserver/bitcoin:32.1
+    environment:
+      BITCOIN_NETWORK: ${BITCOIN_NETWORK:-mainnet}
+      CREATE_WALLET: 'false'
+      BITCOIN_EXTRA_ARGS: |-
+        rpcport=43782
+        rpcbind=0.0.0.0:43782
+        rpcallowip=0.0.0.0/0
+        port=39388
+        whitelist=0.0.0.0/0
+        maxmempool=500
+        prune=${BITCOIN_PRUNE:-25000}
+    volumes:
+    - ${BITCOIN_DATA}:/data
+    deploy:
+      replicas: 1
+  postgres:
+    image: docker.io/library/postgres:18
+    environment:
+      POSTGRES_DB: btcpay
+      POSTGRES_USER: btcpay
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+    volumes:
+    - ${DB_DATA}:/var/lib/postgresql
     deploy:
       replicas: 1

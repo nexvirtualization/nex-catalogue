@@ -2,7 +2,7 @@
 x-nex:
   name: Monica
   summary: Keep notes about important relationships
-  description: Prepare a MariaDB or MySQL database and create the first account. Use the public server
+  description: Includes its own MariaDB database. Create the first account. Use the public server
     URL when setting up HTTPS. Keep the Laravel application key safe and unchanged after installation.
   category: productivity
   website: https://beta.monicahq.com/
@@ -17,23 +17,12 @@ x-nex:
     service: monica
     scheme: http
     port: 80
-  works_with:
-  - mariadb
   options:
-    DB_HOST:
-      label: Database host
-      help: Host or Nex application name of the prepared database service. It must be reachable on internal
-        port 3306.
-    DB_USER:
-      label: Database user
-      help: Create a dedicated non-root database user for this application.
-    DB_NAME:
-      label: Database name
-      help: Create a database owned by the configured user first. The default is monica.
     DB_PASSWORD:
       label: Database password
-      help: Password for the dedicated database account.
       type: password
+      generate: {format: alnum, length: 32}
+      help: Use Generate. Password of the bundled MariaDB account. Letters and digits only.
     PUBLIC_URL:
       label: Public web address
       help: Full URL clients will open, including scheme and any non-default port.
@@ -52,19 +41,33 @@ x-nex:
       label: Monica storage
       help: Select This host. Keeps application files, uploads, and logs. Include this folder in a stopped
         Nex backup.
+    DB_DATA:
+      label: MariaDB data
+      help: Keep this folder on This host and back it up with the app stopped.
 services:
   monica:
     image: monica:latest
     environment:
-      DB_HOST: ${DB_HOST}
-      DB_USERNAME: ${DB_USER}
+      DB_HOST: mariadb
+      DB_USERNAME: monica
       DB_PASSWORD: ${DB_PASSWORD}
-      DB_DATABASE: ${DB_NAME:-monica}
+      DB_DATABASE: monica
       APP_URL: ${PUBLIC_URL}
       APP_KEY: ${LARAVEL_KEY}
     ports:
     - ${PORT:-80}:80/tcp
     volumes:
     - ${DATA}:/var/www/html/storage
+    deploy:
+      replicas: 1
+  mariadb:
+    image: docker.io/library/mariadb:11.8
+    environment:
+      MARIADB_DATABASE: monica
+      MARIADB_USER: monica
+      MARIADB_PASSWORD: ${DB_PASSWORD}
+      MARIADB_RANDOM_ROOT_PASSWORD: '1'
+    volumes:
+    - ${DB_DATA}:/var/lib/mysql
     deploy:
       replicas: 1

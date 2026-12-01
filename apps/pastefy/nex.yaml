@@ -2,14 +2,14 @@
 x-nex:
   name: Pastefy
   summary: Publish and organize text pastes in Pastefy
-  description: Provision MySQL or MariaDB, then open the client-facing HTTPS origin. Configure access controls
+  description: Includes its own MariaDB database. Open the client-facing HTTPS origin. Configure access controls
     before posting private pastes.
   category: development
   website: https://pastefy.app/
   source: https://github.com/interaapps/pastefy
   docs: https://github.com/interaapps/pastefy#setup
   primary_service: pastefy
-  post_install: Provision MySQL or MariaDB, then open the client-facing HTTPS origin. Configure access controls
+  post_install: Open the client-facing HTTPS origin. Configure access controls
     before posting private pastes.
   license: MIT
   architectures:
@@ -17,22 +17,14 @@ x-nex:
   web:
     port: 80
   options:
-    DB_HOST:
-      label: Db host
-      help: Hostname or Nex connection name of the database service.
-    DB_PORT:
-      label: Db port
-      help: Enter the deployment value described in the upstream setup guide.
-    DB_NAME:
-      label: Db name
-      help: Enter the deployment value described in the upstream setup guide.
-    DB_USER:
-      label: Db user
-      help: Enter the deployment value described in the upstream setup guide.
     DB_PASSWORD:
-      label: Db password
-      help: Use the credential or secret required by the upstream configuration.
+      label: Database password
       type: password
+      generate: {format: alnum, length: 32}
+      help: Use Generate. Password of the bundled MariaDB account. Letters and digits only.
+    DB_DATA:
+      label: MariaDB data
+      help: Keep this folder on This host and back it up with the app stopped.
     PUBLIC_URL:
       label: Public url
       help: Full browser-facing URL, including scheme and any nonstandard port.
@@ -48,11 +40,22 @@ services:
     environment:
       HTTP_SERVER_PORT: '80'
       DATABASE_DRIVER: mysql
-      DATABASE_HOST: ${DB_HOST}
-      DATABASE_PORT: ${DB_PORT:-3306}
-      DATABASE_NAME: ${DB_NAME:-pastefy}
-      DATABASE_USER: ${DB_USER}
+      DATABASE_HOST: mariadb
+      DATABASE_PORT: '3306'
+      DATABASE_NAME: pastefy
+      DATABASE_USER: pastefy
       DATABASE_PASSWORD: ${DB_PASSWORD}
       SERVER_NAME: ${PUBLIC_URL}
+    deploy:
+      replicas: 1
+  mariadb:
+    image: docker.io/library/mariadb:11.8
+    environment:
+      MARIADB_DATABASE: pastefy
+      MARIADB_USER: pastefy
+      MARIADB_PASSWORD: ${DB_PASSWORD}
+      MARIADB_RANDOM_ROOT_PASSWORD: '1'
+    volumes:
+    - ${DB_DATA}:/var/lib/mysql
     deploy:
       replicas: 1

@@ -2,14 +2,14 @@
 x-nex:
   name: Operational.co
   summary: Collect application events and share operational notifications
-  description: Provision MySQL and supply separate HTTPS addresses for the dashboard and API. Route the API
+  description: Includes its own MySQL database. Supply separate HTTPS addresses for the dashboard and API. Route the API
     address to internal TCP port 4337. Open the dashboard and create the first workspace.
   category: monitoring
   website: https://operational.co
   source: https://github.com/operational-co/operational.co
   docs: https://github.com/operational-co/operational.co/blob/master/website/src/content/selfhosted/install-via-docker.mdx
   primary_service: operational
-  post_install: Provision MySQL and supply separate HTTPS addresses for the dashboard and API. Route the
+  post_install: Includes its own MySQL database. Supply separate HTTPS addresses for the dashboard and API. Route the
     API address to internal TCP port 4337. Open the dashboard and create the first workspace.
   license: AGPL-3.0
   architectures:
@@ -18,10 +18,14 @@ x-nex:
   web:
     port: 80
   options:
-    DATABASE_URL:
-      label: Database url
-      help: Connection URL for the database. Percent-encode special characters in credentials.
+    DB_PASSWORD:
+      label: Database password
       type: password
+      generate: {format: alnum, length: 32}
+      help: Use Generate. Password of the bundled MySQL account. Letters and digits only.
+    DB_DATA:
+      label: MySQL data
+      help: Keep this folder on This host and back it up with the app stopped.
     API_URL:
       label: Api url
       help: Enter the deployment value described in the upstream setup guide.
@@ -49,11 +53,22 @@ services:
     environment:
       PORT: '4337'
       SELFHOSTED: 'true'
-      DATABASE_URL: ${DATABASE_URL}
+      DATABASE_URL: mysql://operational:${DB_PASSWORD}@mysql:3306/operational
       VITE_API_URL: ${API_URL}
       API_URL: ${API_URL}
       APP_URL: ${PUBLIC_URL}
       CORS: ${PUBLIC_URL}
       SECRET: ${SIGNING_SECRET}
+    deploy:
+      replicas: 1
+  mysql:
+    image: docker.io/library/mysql:8.4
+    environment:
+      MYSQL_DATABASE: operational
+      MYSQL_USER: operational
+      MYSQL_PASSWORD: ${DB_PASSWORD}
+      MYSQL_RANDOM_ROOT_PASSWORD: '1'
+    volumes:
+    - ${DB_DATA}:/var/lib/mysql
     deploy:
       replicas: 1

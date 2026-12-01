@@ -33,7 +33,7 @@ x-nex:
       help: Choose This host and one eligible host. Back up the data before updating.
 services:
   postgresql:
-    image: docker.io/library/postgres:latest
+    image: docker.io/library/postgres:18
     ports:
       - ${PORT:-5432}:5432/tcp
     environment:

@@ -38,7 +38,7 @@ x-nex:
       help: Choose This host and one eligible host. Back up the data before updating.
 services:
   mysql:
-    image: docker.io/library/mysql:latest
+    image: docker.io/library/mysql:8.4
     ports:
       - ${PORT:-3306}:3306/tcp
     environment:

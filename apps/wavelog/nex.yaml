@@ -2,13 +2,14 @@
 x-nex:
   name: Wavelog
   summary: Log amateur radio contacts and manage station records
-  description: Before deployment, create an empty MariaDB database and a dedicated account. Prepare the
-    configuration folder so UID 33 can write to it. Open /install on a trusted network using the final
-    public address and enter the database host, database name, and account there.
+  description: Includes its own MariaDB database and completes the Wavelog installer on first start for the
+    public address, callsign and locator in these settings. Sign in as admin with the Administrator password.
   category: productivity
   website: https://www.wavelog.org
   source: https://github.com/wavelog/wavelog
   docs: https://docs.wavelog.org/getting-started/installation/docker/
+  post_install: Sign in as admin with the Administrator password. The first start creates the database and
+    downloads DXCC data, which takes a few minutes.
   scalable: false
   primary_service: wavelog
   architectures:
@@ -18,17 +19,38 @@ x-nex:
     service: wavelog
     scheme: http
     port: 80
-  works_with:
-  - mariadb
   options:
+    PUBLIC_URL:
+      label: Public web address
+      help: Full URL browsers will open, including https:// and any non-default port, for example
+        https://log.example.com. Wavelog builds its links from it.
+    CALLSIGN:
+      label: Your callsign
+      help: Callsign of the first user, admin.
+    LOCATOR:
+      label: Your Maidenhead locator
+      help: Six-character grid locator of the first user, for example JO62QM.
+    ADMIN_EMAIL:
+      label: Administrator email
+      help: Email address of the first user, admin.
+    ADMIN_PASSWORD:
+      label: Administrator password
+      type: password
+      generate: {format: alnum, length: 24}
+      help: Use Generate. Password of the first user, admin.
+    DB_PASSWORD:
+      label: Database password
+      type: password
+      generate: {format: alnum, length: 32}
+      help: Use Generate. Password of the bundled MariaDB account. Letters and digits only.
     PORT:
       label: Web port
       help: The app listens on TCP port 80 on its default Docker network. Nex does not publish it on host
         addresses.
     CONFIG:
       label: Application configuration
-      help: Select This host. Choose an empty folder writable by UID 33 and GID 33 for a fresh installation.
-        The installer writes config.php and database.php here. Include this folder in a stopped Nex backup.
+      help: Select This host. The installer writes config.php and database.php here on first start. Include
+        this folder in a stopped Nex backup.
     UPLOADS:
       label: Uploaded files
       help: Select This host. Stores files uploaded through Wavelog. Include this folder in a stopped
@@ -36,6 +58,9 @@ x-nex:
     USERDATA:
       label: User data
       help: Select This host. Stores user-managed files. Include this folder in a stopped Nex backup.
+    DB_DATA:
+      label: MariaDB data
+      help: Keep this folder on This host and back it up with the app stopped.
 services:
   wavelog:
     image: ghcr.io/wavelog/wavelog:latest
@@ -43,11 +68,70 @@ services:
       CI_ENV: docker
       PUID: '33'
       PGID: '33'
+      DB_PASSWORD: ${DB_PASSWORD}
+      WAVELOG_URL: ${PUBLIC_URL}
+      WL_CALLSIGN: ${CALLSIGN}
+      WL_LOCATOR: ${LOCATOR}
+      WL_ADMIN_EMAIL: ${ADMIN_EMAIL}
+      WL_ADMIN_PASSWORD: ${ADMIN_PASSWORD}
+    # Drives the upstream web installer over loopback on first start, alongside the image entrypoint.
+    entrypoint:
+    - /bin/bash
+    - -ec
+    - |-
+      conf=/var/www/html/application/config/docker
+      wl_install() {
+        local jar=/tmp/wavelog-install.cookies base=http://127.0.0.1/install ft it kv
+        local -a form data
+        rm -f "$$jar"
+        ft=$$(curl -fsSL -c "$$jar" -b "$$jar" "$$base/index.php" | sed -n 's/.*name="form_token" value="\([^"]*\)".*/\1/p' | head -n1)
+        [ -n "$$ft" ] || return 1
+        for kv in db_hostname=mariadb db_username=wavelog "db_password=$$DB_PASSWORD" db_name=wavelog directory= \
+          "websiteurl=$${WAVELOG_URL%/}/" global_call_lookup=hamqth callbook_username= callbook_password= \
+          callbook_token= log_threshold=0 firstname=Wavelog lastname=Administrator username=admin \
+          "callsign=$$WL_CALLSIGN" "userlocator=$$WL_LOCATOR" "password=$$WL_ADMIN_PASSWORD" \
+          "cnfm_password=$$WL_ADMIN_PASSWORD" "user_email=$$WL_ADMIN_EMAIL" timezone=0 dxcc= city= userlanguage=english; do
+          form+=(--data-urlencode "$$kv"); data+=(--data-urlencode "data[$${kv%%=*}]=$${kv#*=}")
+        done
+        it=$$(curl -fsS -c "$$jar" -b "$$jar" "$${form[@]}" --data-urlencode "form_token=$$ft" "$$base/run.php" \
+          | sed -n "s/.*let _installer_token = '\([^']*\)'.*/\1/p")
+        [ -n "$$it" ] || { echo 'wavelog installer rejected the settings' >&2; return 1; }
+        ajax() { curl -fsS -b "$$jar" -c "$$jar" -H "X-Installer-Token: $$it" "$$@" "$$base/ajax.php"; }
+        for step in run_config_file run_database_file run_database_tables; do
+          [ "$$(ajax "$${data[@]}" --data-urlencode $$step=1)" = success ] || { echo "wavelog $$step failed" >&2; return 1; }
+        done
+        curl -fsS http://127.0.0.1/index.php/migrate | grep -q '"success"' || { echo 'wavelog migration failed' >&2; return 1; }
+        curl -fsS -H "X-Wavelog-Auth: $$(ajax --data-urlencode run_cron_token=1)" http://127.0.0.1/index.php/update/dxcc >/dev/null \
+          || echo 'wavelog DXCC update failed; it runs again from cron' >&2
+        [ "$$(ajax --data-urlencode run_installer_lock=1)" = success ]
+      }
+      if [ ! -f $$conf/config.php ] || [ ! -f $$conf/database.php ]; then
+        (
+          sleep 10
+          until wl_install; do
+            rm -f $$conf/config.php $$conf/database.php
+            sleep 15
+          done
+          echo 'wavelog installation completed'
+        ) &
+      fi
+      exec /usr/local/bin/entrypoint.sh apache2-foreground
     ports:
     - ${PORT:-80}:80/tcp
     volumes:
     - ${CONFIG}:/var/www/html/application/config/docker
     - ${UPLOADS}:/var/www/html/uploads
     - ${USERDATA}:/var/www/html/userdata
+    deploy:
+      replicas: 1
+  mariadb:
+    image: docker.io/library/mariadb:11.8
+    environment:
+      MARIADB_RANDOM_ROOT_PASSWORD: '1'
+      MARIADB_DATABASE: wavelog
+      MARIADB_USER: wavelog
+      MARIADB_PASSWORD: ${DB_PASSWORD}
+    volumes:
+    - ${DB_DATA}:/var/lib/mysql
     deploy:
       replicas: 1

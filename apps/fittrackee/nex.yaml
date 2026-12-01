@@ -2,9 +2,8 @@
 x-nex:
   name: FitTrackee
   summary: Record and review GPS workout activities
-  description: Provision a PostgreSQL database with PostGIS and a Redis-compatible broker before launching
-    FitTrackee. Set the public web address and supply a static-map or email configuration as needed after
-    first start.
+  description: Includes its own PostGIS database and Redis broker. Set the public web address and supply a
+    static-map or email configuration as needed after first start.
   category: tools
   website: https://docs.fittrackee.org/
   source: https://github.com/SamR1/FitTrackee
@@ -18,17 +17,12 @@ x-nex:
     service: fittrackee
     scheme: http
     port: 5000
-  works_with:
-  - postgresql
-  - valkey
   options:
-    DATABASE_URL:
-      label: Database connection string
-      help: Create the database and its dedicated user first, and enable PostGIS in it as a superuser (CREATE
-        EXTENSION postgis); without it the first start fails with 'type "geometry" does not exist'. Supply a
-        complete PostgreSQL URI with a percent-encoded password. Nex applications can use the database app
-        connection name and port 5432.
+    DB_PASSWORD:
+      label: Database password
       type: password
+      generate: {format: alnum, length: 32}
+      help: Use Generate. Password of the bundled PostgreSQL account. Letters and digits only.
     PUBLIC_URL:
       label: Public web address
       help: Full URL clients will open, including scheme and any non-default port.
@@ -36,10 +30,11 @@ x-nex:
       label: Application signing secret
       help: Use Generate to create a unique secret for this installation.
       type: password
-    CACHE_URL:
-      label: Redis connection string
-      help: Provide the URI of the Redis-compatible queue service.
+    REDIS_PASSWORD:
+      label: Queue password
       type: password
+      generate: {format: alnum, length: 32}
+      help: Use Generate. Password of the bundled Redis queue. Letters and digits only.
     PORT:
       label: Web port
       help: The app listens on TCP port 5000 on its default Docker network. Nex does not publish it on host
@@ -51,6 +46,12 @@ x-nex:
       label: Generated maps
       help: Select This host. Stores rendered maps for workouts. Include this folder in a stopped Nex
         backup.
+    DB_DATA:
+      label: PostGIS data
+      help: Keep this folder on This host and back it up with the app stopped.
+    REDIS_DATA:
+      label: Redis data
+      help: Keep this folder on This host and back it up with the app stopped.
 services:
   fittrackee:
     image: fittrackee/fittrackee:v1.3.7
@@ -61,12 +62,15 @@ services:
     - -ec
     - |
       chown -R fittrackee:fittrackee /usr/src/app/uploads /usr/src/app/.staticmap_cache
+      for target in postgres:5432 redis:6379; do
+        until python3 -c 'import socket, sys; h, p = sys.argv[1].split(":"); socket.create_connection((h, int(p)), 2)' "$$target" 2>/dev/null; do sleep 1; done
+      done
       exec su -s /bin/sh fittrackee -c 'exec sh /usr/src/app/docker-entrypoint.sh'
     environment:
-      DATABASE_URL: ${DATABASE_URL}
+      DATABASE_URL: postgresql://fittrackee:${DB_PASSWORD}@postgres:5432/fittrackee
       APP_SECRET_KEY: ${SESSION_SECRET}
       UI_URL: ${PUBLIC_URL}
-      REDIS_URL: ${CACHE_URL}
+      REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379
       UPLOAD_FOLDER: /usr/src/app
       GUNICORN_LOG: '-'
     ports:
@@ -74,5 +78,27 @@ services:
     volumes:
     - ${DATA}:/usr/src/app/uploads
     - ${MAPS}:/usr/src/app/.staticmap_cache
+    deploy:
+      replicas: 1
+  postgres:
+    image: docker.io/postgis/postgis:18-3.7
+    environment:
+      POSTGRES_DB: fittrackee
+      POSTGRES_USER: fittrackee
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+    volumes:
+    - ${DB_DATA}:/var/lib/postgresql
+    deploy:
+      replicas: 1
+  redis:
+    image: docker.io/library/redis:8
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+    command:
+    - sh
+    - -ec
+    - exec docker-entrypoint.sh redis-server --appendonly yes --requirepass "$$REDIS_PASSWORD"
+    volumes:
+    - ${REDIS_DATA}:/data
     deploy:
       replicas: 1

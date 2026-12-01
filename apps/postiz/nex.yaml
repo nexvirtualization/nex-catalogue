@@ -2,8 +2,9 @@
 x-nex:
   name: Postiz
   summary: Plan and schedule content through supported publishing accounts
-  description: Prepare PostgreSQL, Redis and Temporal before opening Postiz. Complete initial setup
-    on a trusted network and configure only the publishing accounts you administer.
+  description: Includes its own PostgreSQL database, Redis server and Temporal workflow server, and sets up
+    the Temporal schemas and namespace. Complete initial setup on a trusted network and configure only the
+    publishing accounts you administer.
   category: communication
   website: https://github.com/gitroomhq/postiz-app
   source: https://github.com/gitroomhq/postiz-app
@@ -14,24 +15,29 @@ x-nex:
   web:
     port: 5000
   options:
-    DATABASE_URL:
-      label: PostgreSQL connection URL
+    DB_PASSWORD:
+      label: Database password
       type: password
-      help: Supply the full connection URL for a prepared database on a reachable network.
-    REDIS_URL:
-      label: Redis connection URL
+      generate: {format: alnum, length: 32}
+      help: Use Generate. Password of the bundled PostgreSQL account. Letters and digits only.
+    REDIS_PASSWORD:
+      label: Redis password
       type: password
-      help: Supply the full connection URL for the prepared Redis-compatible service.
+      generate: {format: alnum, length: 32}
+      help: Use Generate. Password of the bundled Redis server. Letters and digits only.
     JWT_SECRET:
       label: Application signing secret
       type: password
       help: Use Nex Generate and preserve this secret across upgrades and restores.
-    TEMPORAL_ADDRESS:
-      label: Temporal endpoint
-      help: Reachable Temporal server hostname and port.
     PUBLIC_URL:
       label: Public web address
       help: Full browser-facing URL, including scheme and any port.
+    DB_DATA:
+      label: PostgreSQL data
+      help: Keep this folder on This host and back it up with the app stopped.
+    REDIS_DATA:
+      label: Redis data
+      help: Keep this folder on This host and back it up with the app stopped.
     CONFIG:
       label: Postiz configuration
       help: Keep postiz configuration in this managed folder between restarts.
@@ -53,15 +59,99 @@ services:
       UPLOAD_DIRECTORY: /uploads
       NEXT_PUBLIC_UPLOAD_DIRECTORY: /uploads
       RUN_CRON: 'true'
-      DATABASE_URL: ${DATABASE_URL}
-      REDIS_URL: ${REDIS_URL}
+      DATABASE_URL: postgresql://postiz:${DB_PASSWORD}@postgres:5432/postiz
+      REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379
       JWT_SECRET: ${JWT_SECRET}
-      TEMPORAL_ADDRESS: ${TEMPORAL_ADDRESS}
+      TEMPORAL_ADDRESS: temporal:7233
       MAIN_URL: ${PUBLIC_URL}
     volumes:
     - ${CONFIG}:/config
     - ${UPLOADS}:/uploads
     ports:
     - ${PORT:-5000}:5000/tcp
+    deploy:
+      replicas: 1
+  postgres:
+    image: docker.io/library/postgres:18
+    environment:
+      POSTGRES_DB: postiz
+      POSTGRES_USER: postiz
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+    volumes:
+    - ${DB_DATA}:/var/lib/postgresql
+    deploy:
+      replicas: 1
+  redis:
+    image: docker.io/library/redis:8
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+    command:
+    - sh
+    - -ec
+    - exec docker-entrypoint.sh redis-server --appendonly yes --requirepass "$$REDIS_PASSWORD"
+    volumes:
+    - ${REDIS_DATA}:/data
+    deploy:
+      replicas: 1
+  temporal:
+    image: docker.io/temporalio/server:1.32.2
+    environment:
+      DB: postgres12
+      DB_PORT: '5432'
+      POSTGRES_SEEDS: postgres
+      POSTGRES_USER: postiz
+      POSTGRES_PWD: ${DB_PASSWORD}
+      DBNAME: temporal
+      VISIBILITY_DBNAME: temporal_visibility
+      BIND_ON_IP: 0.0.0.0
+      DYNAMIC_CONFIG_FILE_PATH: /tmp/dynamicconfig.yaml
+    # Writes upstream postiz-docker-compose's dynamic config, then restarts the server until the schema
+    # sidecar has created the databases.
+    entrypoint:
+    - /bin/sh
+    - -c
+    - |-
+      cat > /tmp/dynamicconfig.yaml <<'EOF'
+      limit.maxIDLength:
+        - value: 255
+          constraints: {}
+      system.forceSearchAttributesCacheRefreshOnRead:
+        - value: true
+          constraints: {}
+      EOF
+      trap 'kill -TERM "$$pid" 2>/dev/null; wait "$$pid"; exit 0' INT TERM
+      while :; do
+        /etc/temporal/entrypoint.sh & pid=$$!
+        wait "$$pid"
+        sleep 5
+      done
+    deploy:
+      replicas: 1
+  # Creates or upgrades both Temporal schemas and the default namespace Postiz uses, then stays idle.
+  temporal-schema:
+    image: docker.io/temporalio/admin-tools:1.32.2
+    environment:
+      SQL_PASSWORD: ${DB_PASSWORD}
+    entrypoint:
+    - /bin/sh
+    - -c
+    - |-
+      sql() { temporal-sql-tool --plugin postgres12 --ep postgres -u postiz -p 5432 "$$@"; }
+      setup() {
+        for db in temporal temporal_visibility; do
+          dir=$$db; [ "$$db" = temporal_visibility ] && dir=visibility
+          sql --db "$$db" create || true
+          sql --db "$$db" setup-schema -v 0.0 || return 1
+          sql --db "$$db" update-schema -d "/etc/temporal/schema/postgresql/v12/$$dir/versioned" || return 1
+        done
+      }
+      namespace() {
+        temporal operator namespace describe --address temporal:7233 -n default >/dev/null 2>&1 ||
+          temporal operator namespace create --address temporal:7233 -n default
+      }
+      until nc -z postgres 5432 && setup; do sleep 5; done
+      until namespace; do sleep 5; done
+      trap exit INT HUP TERM
+      sleep infinity & wait
     deploy:
       replicas: 1

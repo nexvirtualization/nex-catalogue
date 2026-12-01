@@ -139,7 +139,7 @@ services:
     deploy:
       replicas: 1
   redis:
-    image: docker.io/library/redis:latest
+    image: docker.io/library/redis:8
     command:
     - redis-server
     - --appendonly

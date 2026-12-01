@@ -3,6 +3,7 @@ x-nex:
   name: Snipe-IT
   summary: IT asset manager for tracking hardware, licenses, accessories, users, and checkouts
   description: IT asset manager for tracking hardware, licenses, accessories, users, and checkouts.
+    Includes its own MariaDB database.
   category: management
   source: https://github.com/grokability/snipe-it
   website: https://snipeitapp.com/
@@ -13,32 +14,37 @@ x-nex:
       label: App key
       type: password
       generate: {format: base64, bytes: 32, prefix: 'base64:'}
-      help: 'Use Generate, which makes base64: followed by 32 random bytes in Base64. If Generate gives
-        letters and digits only (older Nex), paste the output of echo base64:$(openssl rand -base64 32)
-        instead. Keep it with the application backups.'
+      help: Use Generate and keep it with the application backups; it encrypts stored secrets.
     PUBLIC_URL:
       label: Public url
-    DB_HOST:
-      label: Db host
-    DB_PORT:
-      label: Db port
-    DB_NAME:
-      label: Db name
-    DB_USER:
-      label: Db user
-    DB_PASSWORD:
-      label: Db password
+    ADMIN_USERNAME:
+      label: Administrator username
+      help: Sign-in name of the first superuser, created on first start. Leave empty for admin.
+    ADMIN_PASSWORD:
+      label: Administrator password
       type: password
-      help: Use a unique value and keep it with the application backups.
+      generate: {format: alnum, length: 24}
+      help: Use Generate or enter at least 8 characters. Used only when the database has no users yet.
+    ADMIN_EMAIL:
+      label: Administrator email
+      help: Optional. Email address of the first superuser, also used for alert emails.
+    DB_PASSWORD:
+      label: Database password
+      type: password
+      generate: {format: alnum, length: 32}
+      help: Use Generate. Password of the bundled MariaDB account. Letters and digits only.
     STORAGE:
       label: Storage folder
       help: Choose the Nex-managed folder mounted at /var/lib/snipeit.
+    DB_DATA:
+      label: MariaDB data
+      help: Keep this folder on This host and back it up with the app stopped.
     PORT:
       label: Port 80/tcp
       help: The app listens on TCP port 80 on its default Docker network. Nex does not publish it on host
         addresses.
-  post_install: Provision a MySQL or MariaDB database. Generate the Laravel application key as described upstream,
-    then complete the installer. Back up the database and Storage folder together.
+  post_install: Sign in with the administrator username and password, then review Settings. Back up the
+    database and Storage folder together.
   web:
     port: 80
 services:
@@ -52,12 +58,74 @@ services:
       APP_ENV: production
       APP_DEBUG: 'false'
       DB_CONNECTION: mysql
-      DB_HOST: ${DB_HOST}
-      DB_PORT: ${DB_PORT:-3306}
-      DB_DATABASE: ${DB_NAME:-snipeit}
-      DB_USERNAME: ${DB_USER}
+      DB_HOST: mariadb
+      DB_PORT: '3306'
+      DB_DATABASE: snipe_it
+      DB_USERNAME: snipe_it
       DB_PASSWORD: ${DB_PASSWORD}
+      ADMIN_USERNAME: ${ADMIN_USERNAME:-admin}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-}
+    # Replaces the web setup wizard: once MariaDB answers, migrate and, while the database has no users,
+    # create the superuser and the settings row the wizard would save, then run the image's startup.
+    entrypoint:
+    - /bin/bash
+    - -ec
+    - |-
+      cd /var/www/html
+      until php artisan migrate --force > /tmp/migrate.log 2>&1; do
+        echo "Waiting for MariaDB: $$(grep -m1 -o 'SQLSTATE[^(]*' /tmp/migrate.log || tail -n1 /tmp/migrate.log)"
+        sleep 5
+      done
+      cat /tmp/migrate.log
+      php <<'PHP'
+      <?php
+      require 'vendor/autoload.php';
+      $$app = require 'bootstrap/app.php';
+      $$app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap();
+      $$email = getenv('ADMIN_EMAIL') ?: null;
+      if (App\Models\User::withTrashed()->count() === 0) {
+          $$user = new App\Models\User;
+          $$user->first_name = 'Admin';
+          $$user->username = getenv('ADMIN_USERNAME');
+          $$user->email = $$email;
+          $$user->activated = 1;
+          $$user->permissions = json_encode(['superuser' => 1]);
+          $$user->password = bcrypt(getenv('ADMIN_PASSWORD'));
+          if (!$$user->save()) { fwrite(STDERR, $$user->getErrors()->toJson() . "\n"); exit(1); }
+          echo "Created administrator {$$user->username}\n";
+      }
+      if (App\Models\Setting::count() === 0) {
+          $$settings = new App\Models\Setting;
+          $$settings->site_name = 'Snipe-IT Asset Management';
+          $$settings->alert_email = $$email;
+          $$settings->alerts_enabled = $$email ? 1 : 0;
+          $$settings->pwd_secure_min = 10;
+          $$settings->brand = 1;
+          $$settings->locale = 'en-US';
+          $$settings->default_currency = 'USD';
+          $$settings->link_light_color = '#296282';
+          $$settings->link_dark_color = '#296282';
+          $$settings->nav_link_color = '#FFFFFF';
+          $$settings->created_by = App\Models\User::withTrashed()->orderBy('id')->value('id');
+          $$settings->next_auto_tag_base = 1;
+          $$settings->zerofill_count = 0;
+          if (!$$settings->save()) { fwrite(STDERR, $$settings->getErrors()->toJson() . "\n"); exit(1); }
+      }
+      PHP
+      exec /startup.sh
     volumes:
     - ${STORAGE}:/var/lib/snipeit
     ports:
     - ${PORT:-80}:80/tcp
+  mariadb:
+    image: docker.io/library/mariadb:11.8
+    environment:
+      MARIADB_DATABASE: snipe_it
+      MARIADB_USER: snipe_it
+      MARIADB_PASSWORD: ${DB_PASSWORD}
+      MARIADB_RANDOM_ROOT_PASSWORD: '1'
+    volumes:
+    - ${DB_DATA}:/var/lib/mysql
+    deploy:
+      replicas: 1

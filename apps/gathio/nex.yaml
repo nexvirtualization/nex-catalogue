@@ -3,8 +3,8 @@ x-nex:
   name: gathio
   summary: Publish event pages and coordinate attendance
   description: >-
-    Event pages and attendance for small groups. Enter a reachable MongoDB connection URL and your public
-    address in the install form. On first start gathio writes a default config.toml (federation on, no
+    Event pages and attendance for small groups. Includes its own MongoDB database. Enter your public address
+    in the install form. On first start gathio writes a default config.toml (federation on, no
     email service, events deleted 7 days after they end) into the configuration folder and never overwrites
     an existing file; edit it to add an email service, static pages or other settings. The database URL
     and other form values are passed as environment variables, not written to the file. Use HTTPS for
@@ -19,10 +19,11 @@ x-nex:
   web:
     port: 3000
   options:
-    MONGO_URL:
-      label: MongoDB connection URL
+    DB_PASSWORD:
+      label: Database password
       type: password
-      help: Full URL of a reachable MongoDB database, such as mongodb://user:password@host:27017/gathio.
+      generate: {format: alnum, length: 32}
+      help: Use Generate. Password of the bundled MongoDB account. Letters and digits only.
     DOMAIN:
       label: Public address
       help: Domain people use to reach gathio, such as events.example.com, with :port if it is not 80 or 443.
@@ -39,6 +40,9 @@ x-nex:
     IMAGES:
       label: Event images
       help: Keep event images in this managed folder between restarts.
+    DB_DATA:
+      label: MongoDB data
+      help: Keep this folder on This host and back it up with the app stopped.
     PORT:
       label: Web port
       help: The app listens on TCP port 3000 on its default Docker network. Nex does not publish it on host
@@ -68,7 +72,7 @@ services:
       fi
       exec npm run start
     environment:
-      GATHIO_MONGODB_URL: ${MONGO_URL}
+      GATHIO_MONGODB_URL: mongodb://gathio:${DB_PASSWORD}@mongo:27017/gathio?authSource=admin
       GATHIO_DOMAIN: ${DOMAIN}
       GATHIO_EMAIL: ${CONTACT_EMAIL:-contact@example.com}
       GATHIO_SITE_NAME: ${SITE_NAME:-gathio}
@@ -77,5 +81,14 @@ services:
     - ${IMAGES}:/app/public/events
     ports:
     - ${PORT:-3000}:3000/tcp
+    deploy:
+      replicas: 1
+  mongo:
+    image: docker.io/library/mongo:8
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: gathio
+      MONGO_INITDB_ROOT_PASSWORD: ${DB_PASSWORD}
+    volumes:
+    - ${DB_DATA}:/data/db
     deploy:
       replicas: 1

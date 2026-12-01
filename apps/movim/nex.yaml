@@ -3,27 +3,41 @@ x-nex:
   name: Movim
   summary: Modern, federated social network based on XMPP, with a fully featured group-chat, subscriptions and
   description: Modern, federated social network based on XMPP, with a fully featured group-chat, subscriptions
-    and microblogging.
+    and microblogging. Includes its own PostgreSQL database and a private Prosody XMPP server for the chosen
+    domain, with chat rooms and communities.
   category: communication
   source: https://github.com/movim/movim
   website: https://movim.eu/
   docs: https://github.com/delonium/movim-container#deployment
   primary_service: movim
   options:
-    DB_HOST:
-      label: Db host
-    DB_PORT:
-      label: Db port
-    DB_USER:
-      label: Db user
-    DB_NAME:
-      label: Db name
     DB_PASSWORD:
-      label: Db password
+      label: Database password
       type: password
-      help: Use a unique value and keep it with the application backups.
+      generate: {format: alnum, length: 32}
+      help: Use Generate. Password of the bundled PostgreSQL account. Letters and digits only.
     PUBLIC_URL:
       label: Public url
+      help: Full browser-facing HTTPS address of Movim, for example https://movim.example.com.
+    XMPP_DOMAIN:
+      label: XMPP domain
+      help: Domain of the bundled XMPP server, so accounts look like name@domain. Lowercase letters, digits, dots
+        and hyphens. Leave empty for xmpp.internal. Use a domain without public _xmpp-client SRV records, because
+        Movim would follow them instead of reaching the bundled server.
+    ADMIN_USER:
+      label: Administrator name
+      help: Account created on the bundled XMPP server when missing and made Movim administrator, so it signs
+        in as name@ followed by the XMPP domain. Lowercase letters, digits, dots, hyphens and underscores.
+        Leave empty for admin.
+    ADMIN_PASSWORD:
+      label: Administrator password
+      type: password
+      generate: {format: alnum, length: 24}
+      help: Use Generate. Letters and digits only. Used only when the account does not exist yet.
+    XMPP_REGISTRATION:
+      label: Open registration
+      help: Enter false to stop visitors creating accounts from the Movim sign-up page. Leave empty to allow
+        registration.
     IMAGES:
       label: Images folder
       help: Choose the Nex-managed folder mounted at /var/www/movim/public/images.
@@ -34,8 +48,17 @@ x-nex:
       label: Port 80/tcp
       help: The app listens on TCP port 80 on its default Docker network. Nex does not publish it on host
         addresses.
-  post_install: Provision PostgreSQL and a compatible XMPP server. Place Movim behind an HTTPS proxy with WebSocket
-    forwarding. Sign in with an XMPP address.
+    XMPP_DATA:
+      label: XMPP server data
+      help: Accounts, rosters, message archives and rooms of the bundled Prosody server. Keep this folder on
+        This host and back it up with the app stopped.
+    DB_DATA:
+      label: PostgreSQL data
+      help: Keep this folder on This host and back it up with the app stopped.
+  post_install: Place Movim behind an HTTPS proxy with WebSocket forwarding, then sign in as the
+    administrator name followed by @ and the XMPP domain, with the administrator password. Other people can
+    create accounts on the sign-up page unless registration is closed. The bundled XMPP server only serves
+    Movim inside the app and does not federate with other servers.
   web:
     port: 80
 services:
@@ -44,14 +67,128 @@ services:
     deploy:
       replicas: 1
     environment:
-      DB_HOST: ${DB_HOST}
-      DB_PORT: ${DB_PORT:-5432}
-      DB_USERNAME: ${DB_USER:-movim}
-      DB_DATABASE: ${DB_NAME:-movim}
+      DB_DRIVER: pgsql
+      DB_HOST: postgres
+      DB_PORT: '5432'
+      DB_USERNAME: movim
+      DB_DATABASE: movim
       DB_PASSWORD: ${DB_PASSWORD}
       DAEMON_URL: ${PUBLIC_URL}
+    # The image migrates the database once at start and keeps running without it if PostgreSQL is not
+    # up yet, so wait for it first.
+    entrypoint:
+    - /bin/sh
+    - -c
+    - |-
+      until php -r 'new PDO("pgsql:host=postgres;port=5432;dbname=movim", "movim", getenv("DB_PASSWORD"));' 2> /dev/null; do
+        echo "Waiting for PostgreSQL"; sleep 3
+      done
+      exec /init
     volumes:
     - ${IMAGES}:/var/www/movim/public/images
     - ${EMOJIS}:/var/www/movim/public/emojis
     ports:
     - ${PORT:-80}:80/tcp
+  # Points the sign-in and sign-up pages at the bundled XMPP domain once Movim has migrated its database,
+  # and marks the administrator account as Movim admin (Movim reuses the row when it first signs in).
+  movim-config:
+    image: ghcr.io/delonium/movim-container:latest
+    environment:
+      DB_DRIVER: pgsql
+      DB_HOST: postgres
+      DB_PORT: '5432'
+      DB_USERNAME: movim
+      DB_DATABASE: movim
+      DB_PASSWORD: ${DB_PASSWORD}
+      DAEMON_URL: ${PUBLIC_URL}
+      XMPP_DOMAIN: ${XMPP_DOMAIN:-xmpp.internal}
+      XMPP_REGISTRATION: ${XMPP_REGISTRATION:-true}
+      ADMIN_USER: ${ADMIN_USER:-admin}
+    entrypoint:
+    - /bin/sh
+    - -c
+    - |-
+      case "$$XMPP_REGISTRATION" in false|no|0) disabled=1 ;; *) disabled=0 ;; esac
+      cd /var/www/movim
+      until php daemon.php config --xmppdomain="$$XMPP_DOMAIN" --disableregistration="$$disabled"; do sleep 5; done
+      export ADMIN_JID="$$ADMIN_USER@$$(printf '%s' "$$XMPP_DOMAIN" | tr 'A-Z' 'a-z')"
+      until php -r 'require "vendor/autoload.php"; (new Movim\Bootstrap)->boot(true);
+          $$user = App\User::firstOrNew(["id" => getenv("ADMIN_JID")]);
+          $$user->admin = true;
+          $$user->save();
+          echo "Movim administrator: " . $$user->id . "\n";'; do sleep 5; done
+      trap exit INT HUP TERM
+      sleep infinity & wait
+    deploy:
+      replicas: 1
+  # Movim connects to the account's domain, so the server answers to that name on the app network. Clients
+  # reach it only through Movim on this network, which is why TLS and server-to-server links are off.
+  xmpp:
+    image: docker.io/prosodyim/prosody:13.0
+    environment:
+      XMPP_DOMAIN: ${XMPP_DOMAIN:-xmpp.internal}
+      XMPP_REGISTRATION: ${XMPP_REGISTRATION:-true}
+      ADMIN_USER: ${ADMIN_USER:-admin}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD}
+    entrypoint:
+    - /usr/bin/tini
+    - --
+    - /bin/sh
+    - -ec
+    - |-
+      domain=$$(printf '%s' "$$XMPP_DOMAIN" | tr 'A-Z' 'a-z')
+      case "$$domain" in
+        ''|*[!a-z0-9.-]*) echo "XMPP domain must use lowercase letters, digits, dots and hyphens" >&2; exit 1 ;;
+      esac
+      case "$$ADMIN_USER" in
+        ''|*[!a-z0-9._-]*) echo "Administrator name must use lowercase letters, digits, dots, hyphens and underscores" >&2; exit 1 ;;
+      esac
+      case "$$XMPP_REGISTRATION" in false|no|0) registration=false ;; *) registration=true ;; esac
+      cat > /etc/prosody/prosody.cfg.lua <<EOF
+      admins = { "$$ADMIN_USER@$$domain" }
+      interfaces = { "*" }
+      pidfile = "/var/run/prosody/prosody.pid"
+      log = { info = "*console" }
+      authentication = "internal_hashed"
+      storage = "internal"
+      modules_enabled = {
+        "disco"; "roster"; "saslauth"; "blocklist"; "bookmarks"; "carbons"; "pep"; "private";
+        "smacks"; "vcard4"; "vcard_legacy"; "mam"; "csi_simple"; "ping"; "register"; "time";
+        "uptime"; "version"; "admin_shell";
+      }
+      modules_disabled = { "s2s" }
+      c2s_require_encryption = false
+      allow_unencrypted_plain_auth = true
+      allow_registration = $$registration
+      archive_expires_after = "never"
+      VirtualHost "$$domain"
+      Component "conference.$$domain" "muc"
+        modules_enabled = { "muc_mam" }
+        restrict_room_creation = "local"
+      Component "pubsub.$$domain" "pubsub"
+      EOF
+      chown -R prosody:prosody /var/lib/prosody
+      # Prosody stores each account as <host>/accounts/<name>.dat with non-alphanumerics escaped as %xx.
+      enc() { printf '%s' "$$1" | sed 's/\./%2e/g; s/-/%2d/g; s/_/%5f/g'; }
+      if [ ! -e "/var/lib/prosody/$$(enc "$$domain")/accounts/$$(enc "$$ADMIN_USER").dat" ]; then
+        prosodyctl register "$$ADMIN_USER" "$$domain" "$$ADMIN_PASSWORD"
+      fi
+      exec /entrypoint.sh prosody -F
+    volumes:
+    - ${XMPP_DATA}:/var/lib/prosody
+    networks:
+      default:
+        aliases:
+        - ${XMPP_DOMAIN:-xmpp.internal}
+    deploy:
+      replicas: 1
+  postgres:
+    image: docker.io/library/postgres:18
+    environment:
+      POSTGRES_DB: movim
+      POSTGRES_USER: movim
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+    volumes:
+    - ${DB_DATA}:/var/lib/postgresql
+    deploy:
+      replicas: 1

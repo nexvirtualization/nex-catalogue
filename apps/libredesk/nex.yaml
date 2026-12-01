@@ -2,9 +2,9 @@
 x-nex:
   name: Libredesk
   summary: Manage customer conversations and shared support queues
-  description: Provision PostgreSQL and Redis first. Libredesk starts with its built-in configuration and the
-    settings below, so no config.toml needs preparing; the database is installed and upgraded on
-    each start. The first start creates a random System password that meets Libredesk's password
+  description: Includes its own PostgreSQL database and Redis cache. Libredesk starts with its built-in
+    configuration and the settings below, so no config.toml needs preparing; the database is installed and
+    upgraded on each start. The first start creates a random System password that meets Libredesk's password
     policy and prints it once in the app log. Sign in through trusted HTTPS.
   category: communication
   website: https://libredesk.io/
@@ -19,28 +19,17 @@ x-nex:
   - arm64
   web:
     port: 9000
-  works_with:
-  - postgresql
-  - valkey
   options:
-    DB_HOST:
-      label: Database host
-      help: Host or Nex application name of the prepared PostgreSQL service, reachable on port 5432.
-    DB_USER:
-      label: Database user
-      help: Dedicated PostgreSQL account that owns the database.
     DB_PASSWORD:
       label: Database password
-      help: Password for the dedicated database account.
       type: password
-    DB_NAME:
-      label: Database name
-      help: Empty PostgreSQL database owned by that user. Libredesk creates its tables on first start.
-        Leave empty for libredesk.
-    REDIS_HOST:
-      label: Redis host
-      help: Host or Nex application name of the prepared Redis or Valkey service, reachable on port 6379
-        without a password.
+      generate: {format: alnum, length: 32}
+      help: Use Generate. Password of the bundled PostgreSQL account. Letters and digits only.
+    REDIS_PASSWORD:
+      label: Redis password
+      type: password
+      generate: {format: alnum, length: 32}
+      help: Use Generate. Password of the bundled Redis cache. Letters and digits only.
     ENCRYPTION_SECRET:
       label: Encryption secret
       help: Use Generate. Libredesk derives its 32-character encryption key from this value, so keep it
@@ -53,6 +42,12 @@ x-nex:
     UPLOADS:
       label: Uploaded support files
       help: Managed directory mounted at /libredesk/uploads. Choose storage writable by the application.
+    DB_DATA:
+      label: PostgreSQL data
+      help: Keep this folder on This host and back it up with the app stopped.
+    REDIS_DATA:
+      label: Redis data
+      help: Keep this folder on This host and back it up with the app stopped.
 services:
   libredesk:
     image: docker.io/libredesk/libredesk:latest
@@ -61,13 +56,14 @@ services:
     volumes:
     - ${UPLOADS}:/libredesk/uploads
     environment:
-      DB_HOST: ${DB_HOST}
-      DB_USER: ${DB_USER}
-      DB_PASSWORD: ${DB_PASSWORD}
-      DB_NAME: ${DB_NAME:-libredesk}
-      REDIS_HOST: ${REDIS_HOST}
-      ENCRYPTION_SECRET: ${ENCRYPTION_SECRET}
+      LIBREDESK_DB__HOST: postgres
       LIBREDESK_DB__PORT: '5432'
+      LIBREDESK_DB__USER: libredesk
+      LIBREDESK_DB__PASSWORD: ${DB_PASSWORD}
+      LIBREDESK_DB__DATABASE: libredesk
+      LIBREDESK_REDIS__ADDRESS: redis:6379
+      LIBREDESK_REDIS__PASSWORD: ${REDIS_PASSWORD}
+      ENCRYPTION_SECRET: ${ENCRYPTION_SECRET}
       LIBREDESK_APP__ENV: prod
       LIBREDESK_APP__LOG_LEVEL: info
     entrypoint:
@@ -75,8 +71,6 @@ services:
     - -ec
     command:
     - |
-      export LIBREDESK_DB__HOST="$$DB_HOST" LIBREDESK_DB__USER="$$DB_USER" LIBREDESK_DB__PASSWORD="$$DB_PASSWORD"
-      export LIBREDESK_DB__DATABASE="$$DB_NAME" LIBREDESK_REDIS__ADDRESS="$$REDIS_HOST:6379"
       export LIBREDESK_APP__ENCRYPTION_KEY="$$(printf %s "$$ENCRYPTION_SECRET" | sha256sum | cut -c1-32)"
       pw="$$(head -c 2048 /dev/urandom | tr -dc 'A-Za-z0-9' | head -c 24)aA1!"
       export LIBREDESK_SYSTEM_USER_PASSWORD="$$pw"
@@ -84,5 +78,27 @@ services:
       echo "$$out"
       case "$$out" in *"installed successfully"*) echo "Libredesk System password (shown once, change it after signing in): $$pw" ;; esac
       ./libredesk --upgrade --yes && exec ./libredesk
+    deploy:
+      replicas: 1
+  postgres:
+    image: docker.io/library/postgres:18
+    environment:
+      POSTGRES_DB: libredesk
+      POSTGRES_USER: libredesk
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+    volumes:
+    - ${DB_DATA}:/var/lib/postgresql
+    deploy:
+      replicas: 1
+  redis:
+    image: docker.io/library/redis:8
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+    command:
+    - sh
+    - -ec
+    - exec docker-entrypoint.sh redis-server --appendonly yes --requirepass "$$REDIS_PASSWORD"
+    volumes:
+    - ${REDIS_DATA}:/data
     deploy:
       replicas: 1

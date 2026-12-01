@@ -110,7 +110,7 @@ services:
     deploy:
       replicas: 1
   postgres:
-    image: docker.io/library/postgres:latest
+    image: docker.io/library/postgres:18
     environment:
       POSTGRES_DB: automatisch
       POSTGRES_USER: automatisch
@@ -120,7 +120,7 @@ services:
     deploy:
       replicas: 1
   redis:
-    image: docker.io/library/redis:latest
+    image: docker.io/library/redis:8
     environment:
       REDIS_PASSWORD: ${REDIS_PASSWORD}
     command:

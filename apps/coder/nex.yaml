@@ -2,8 +2,8 @@
 x-nex:
   name: Coder
   summary: Control remote development workspaces
-  description: Provision PostgreSQL and provide the client-facing HTTPS URL. Use Coder templates that
-    deploy with a supported remote provisioner. This control plane runs without access to a Docker host
+  description: Includes its own PostgreSQL database. Provide the client-facing HTTPS URL. Use Coder templates
+    that deploy with a supported remote provisioner. This control plane runs without access to a Docker host
     socket.
   category: development
   website: https://coder.com/
@@ -18,19 +18,12 @@ x-nex:
     service: coder
     scheme: http
     port: 7080
-  works_with:
-  - postgresql
   options:
-    DATABASE_URL:
-      label: Database connection string
-      help: Create the database and its dedicated user first. Supply a complete PostgreSQL URI with a
-        percent-encoded password. Nex applications can use the database app connection name and port 5432.
+    DB_PASSWORD:
+      label: Database password
       type: password
-    DB_SSLMODE:
-      label: Database TLS mode
-      help: PostgreSQL sslmode used when the connection string does not set one. Leave empty for disable
-        (no TLS, suitable for a database on the Nex application network). Enter require or verify-full when
-        the database is reached over an untrusted network.
+      generate: {format: alnum, length: 32}
+      help: Use Generate. Password of the bundled PostgreSQL account. Letters and digits only.
     PUBLIC_URL:
       label: Public web address
       help: Full URL clients will open, including scheme and any non-default port.
@@ -38,15 +31,27 @@ x-nex:
       label: Web port
       help: The app listens on TCP port 7080 on its default Docker network. Nex does not publish it on host
         addresses.
+    DB_DATA:
+      label: PostgreSQL data
+      help: Keep this folder on This host and back it up with the app stopped.
 services:
   coder:
     image: ghcr.io/coder/coder:latest
     environment:
-      CODER_PG_CONNECTION_URL: ${DATABASE_URL}
+      CODER_PG_CONNECTION_URL: postgresql://coder:${DB_PASSWORD}@postgres:5432/coder?sslmode=disable
       CODER_HTTP_ADDRESS: 0.0.0.0:7080
       CODER_ACCESS_URL: ${PUBLIC_URL}
-      PGSSLMODE: ${DB_SSLMODE:-disable}
     ports:
     - ${PORT:-7080}:7080/tcp
+    deploy:
+      replicas: 1
+  postgres:
+    image: docker.io/library/postgres:18
+    environment:
+      POSTGRES_DB: coder
+      POSTGRES_USER: coder
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+    volumes:
+    - ${DB_DATA}:/var/lib/postgresql
     deploy:
       replicas: 1

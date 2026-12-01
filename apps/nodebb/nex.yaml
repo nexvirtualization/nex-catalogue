@@ -2,9 +2,8 @@
 x-nex:
   name: NodeBB
   summary: Run a forum with real-time conversation
-  description: Provision a supported PostgreSQL database before installation. The web installer saves
-    the configuration and initial administrator. Use the database application name and its internal port
-    for an existing Nex database.
+  description: Includes its own PostgreSQL database, already filled in for the web installer. The web
+    installer saves the configuration and initial administrator.
   category: communication
   website: https://nodebb.org/
   source: https://github.com/NodeBB/NodeBB
@@ -18,9 +17,12 @@ x-nex:
     service: nodebb
     scheme: http
     port: 4567
-  works_with:
-  - postgresql
   options:
+    DB_PASSWORD:
+      label: Database password
+      type: password
+      generate: {format: alnum, length: 32}
+      help: Use Generate. Password of the bundled PostgreSQL account. Letters and digits only.
     PORT:
       label: Web port
       help: The app listens on TCP port 4567 on its default Docker network. Nex does not publish it on host
@@ -32,15 +34,34 @@ x-nex:
     UPLOADS:
       label: Forum uploads
       help: Select This host. Stores files uploaded by users. Include this folder in a stopped Nex backup.
+    DB_DATA:
+      label: PostgreSQL data
+      help: Keep this folder on This host and back it up with the app stopped.
 services:
   nodebb:
     image: ghcr.io/nodebb/nodebb:latest
     environment:
       NODEBB_INIT_VERB: install
+      database: postgres
+      postgres__host: postgres
+      postgres__port: '5432'
+      postgres__username: nodebb
+      postgres__password: ${DB_PASSWORD}
+      postgres__database: nodebb
     ports:
     - ${PORT:-4567}:4567/tcp
     volumes:
     - ${DATA}:/opt/config
     - ${UPLOADS}:/usr/src/app/public/uploads
+    deploy:
+      replicas: 1
+  postgres:
+    image: docker.io/library/postgres:18
+    environment:
+      POSTGRES_DB: nodebb
+      POSTGRES_USER: nodebb
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+    volumes:
+    - ${DB_DATA}:/var/lib/postgresql
     deploy:
       replicas: 1

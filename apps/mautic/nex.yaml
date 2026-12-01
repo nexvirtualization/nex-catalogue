@@ -2,7 +2,7 @@
 x-nex:
   name: Mautic
   summary: Manage campaigns, audience segments and marketing automation
-  description: Prepare the database and complete the initial web installer on a trusted network. Set
+  description: Includes its own MySQL database. Complete the initial web installer on a trusted network. Set
     up a verified mail relay and your public HTTPS address before sending campaigns.
   category: management
   website: https://github.com/mautic/mautic
@@ -14,19 +14,11 @@ x-nex:
   web:
     port: 80
   options:
-    MAUTIC_DB_HOST:
-      label: MySQL hostname
-      help: Reachable database server.
-    MAUTIC_DB_DATABASE:
-      label: Database name
-      help: Prepared Mautic database.
-    MAUTIC_DB_USER:
-      label: Database username
-      help: Dedicated application database user.
-    MAUTIC_DB_PASSWORD:
+    DB_PASSWORD:
       label: Database password
       type: password
-      help: Password for the database user.
+      generate: {format: alnum, length: 32}
+      help: Use Generate. Password of the bundled MySQL account. Letters and digits only.
     PUBLIC_URL:
       label: Public web address
       help: Full browser-facing URL, including scheme and any port.
@@ -39,6 +31,9 @@ x-nex:
     MEDIA:
       label: Marketing media
       help: Keep marketing media in this managed folder between restarts.
+    DB_DATA:
+      label: MySQL data
+      help: Keep this folder on This host and back it up with the app stopped.
     PORT:
       label: Web port
       help: The app listens on TCP port 80 on its default Docker network. Nex does not publish it on host
@@ -49,10 +44,11 @@ services:
     environment:
       DOCKER_MAUTIC_ROLE: mautic_web
       DOCKER_MAUTIC_RUN_MIGRATIONS: 'true'
-      MAUTIC_DB_HOST: ${MAUTIC_DB_HOST}
-      MAUTIC_DB_DATABASE: ${MAUTIC_DB_DATABASE}
-      MAUTIC_DB_USER: ${MAUTIC_DB_USER}
-      MAUTIC_DB_PASSWORD: ${MAUTIC_DB_PASSWORD}
+      MAUTIC_DB_HOST: mysql
+      MAUTIC_DB_PORT: '3306'
+      MAUTIC_DB_DATABASE: mautic
+      MAUTIC_DB_USER: mautic
+      MAUTIC_DB_PASSWORD: ${DB_PASSWORD}
       MAUTIC_URL: ${PUBLIC_URL}
     volumes:
     - ${CONFIG}:/var/www/html/config
@@ -65,10 +61,11 @@ services:
   cron:
     image: docker.io/mautic/mautic:7-apache
     environment:
-      MAUTIC_DB_HOST: ${MAUTIC_DB_HOST}
-      MAUTIC_DB_DATABASE: ${MAUTIC_DB_DATABASE}
-      MAUTIC_DB_USER: ${MAUTIC_DB_USER}
-      MAUTIC_DB_PASSWORD: ${MAUTIC_DB_PASSWORD}
+      MAUTIC_DB_HOST: mysql
+      MAUTIC_DB_PORT: '3306'
+      MAUTIC_DB_DATABASE: mautic
+      MAUTIC_DB_USER: mautic
+      MAUTIC_DB_PASSWORD: ${DB_PASSWORD}
       DOCKER_MAUTIC_ROLE: mautic_cron
       MAUTIC_URL: ${PUBLIC_URL}
     volumes:
@@ -80,15 +77,27 @@ services:
   worker:
     image: docker.io/mautic/mautic:7-apache
     environment:
-      MAUTIC_DB_HOST: ${MAUTIC_DB_HOST}
-      MAUTIC_DB_DATABASE: ${MAUTIC_DB_DATABASE}
-      MAUTIC_DB_USER: ${MAUTIC_DB_USER}
-      MAUTIC_DB_PASSWORD: ${MAUTIC_DB_PASSWORD}
+      MAUTIC_DB_HOST: mysql
+      MAUTIC_DB_PORT: '3306'
+      MAUTIC_DB_DATABASE: mautic
+      MAUTIC_DB_USER: mautic
+      MAUTIC_DB_PASSWORD: ${DB_PASSWORD}
       DOCKER_MAUTIC_ROLE: mautic_worker
       MAUTIC_URL: ${PUBLIC_URL}
     volumes:
     - ${CONFIG}:/var/www/html/config
     - ${LOGS}:/var/www/html/var/logs
     - ${MEDIA}:/var/www/html/docroot/media
+    deploy:
+      replicas: 1
+  mysql:
+    image: docker.io/library/mysql:8.4
+    environment:
+      MYSQL_RANDOM_ROOT_PASSWORD: '1'
+      MYSQL_DATABASE: mautic
+      MYSQL_USER: mautic
+      MYSQL_PASSWORD: ${DB_PASSWORD}
+    volumes:
+    - ${DB_DATA}:/var/lib/mysql
     deploy:
       replicas: 1

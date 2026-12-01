@@ -2,7 +2,7 @@
 x-nex:
   name: Plausible Analytics
   summary: Collect privacy-focused website traffic statistics
-  description: Provision PostgreSQL first. A private ClickHouse service for the event data runs with the app.
+  description: Includes its own PostgreSQL database and a private ClickHouse service for the event data.
     Create the first account and add the tracking script to your site after setup.
   category: monitoring
   website: https://plausible.io/
@@ -10,7 +10,7 @@ x-nex:
   docs: https://github.com/plausible/community-edition
   primary_service: plausible-analytics
   post_install: Create the first account and add the tracking script to your site after setup. Back up
-    the PostgreSQL database and the ClickHouse folder together.
+    the PostgreSQL and ClickHouse folders together.
   license: AGPL-3.0
   architectures:
   - amd64
@@ -26,10 +26,11 @@ x-nex:
       help: Use Generate. Plausible needs 64 characters, so a hash of this value is used as the key.
         Keep it unchanged.
       type: password
-    DATABASE_URL:
-      label: Database url
-      help: Connection URL for the database. Percent-encode special characters in credentials.
+    DB_PASSWORD:
+      label: Database password
       type: password
+      generate: {format: alnum, length: 32}
+      help: Use Generate. Password of the bundled PostgreSQL account. Letters and digits only.
     CLICKHOUSE_PASSWORD:
       label: ClickHouse password
       help: Use Generate. Letters and digits only, because it is placed in a URL. Keep it unchanged
@@ -38,6 +39,9 @@ x-nex:
     DATA:
       label: ClickHouse event data
       help: Select This host. Stores the analytics events. Include this folder in a stopped Nex backup.
+    DB_DATA:
+      label: PostgreSQL data
+      help: Keep this folder on This host and back it up with the app stopped.
     PORT:
       label: HTTP port
       help: The app listens on TCP port 8000 on its default Docker network. Nex does not publish it on host
@@ -50,7 +54,7 @@ services:
     environment:
       BASE_URL: ${PUBLIC_URL}
       SIGNING_SECRET: ${SIGNING_SECRET}
-      DATABASE_URL: ${DATABASE_URL}
+      DATABASE_URL: postgres://plausible:${DB_PASSWORD}@postgres:5432/plausible
       CLICKHOUSE_DATABASE_URL: http://plausible:${CLICKHOUSE_PASSWORD}@clickhouse:8123/plausible_events_db
     command:
     - sh
@@ -72,5 +76,15 @@ services:
       CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD}
     volumes:
     - ${DATA}:/var/lib/clickhouse
+    deploy:
+      replicas: 1
+  postgres:
+    image: docker.io/library/postgres:18
+    environment:
+      POSTGRES_DB: plausible
+      POSTGRES_USER: plausible
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+    volumes:
+    - ${DB_DATA}:/var/lib/postgresql
     deploy:
       replicas: 1

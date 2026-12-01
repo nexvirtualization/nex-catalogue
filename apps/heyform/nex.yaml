@@ -2,15 +2,14 @@
 x-nex:
   name: HeyForm
   summary: Build web forms and collect responses
-  description: Provision MongoDB and Redis before starting. Use an HTTPS address, then create your first
+  description: Includes its own MongoDB database and Redis cache. Use an HTTPS address, then create your first
     account and form.
   category: productivity
   website: https://heyform.net
   source: https://github.com/heyform/heyform
   docs: https://docs.heyform.net/open-source/self-hosting
   primary_service: heyform
-  post_install: Provision MongoDB and Redis before starting. Use an HTTPS address, then create your first
-    account and form.
+  post_install: Use an HTTPS address, then create your first account and form.
   license: AGPL-3.0
   architectures:
   - amd64
@@ -29,20 +28,16 @@ x-nex:
       label: Encryption key
       help: Use the credential or secret required by the upstream configuration.
       type: password
-    MONGO_URI:
-      label: Mongo uri
-      help: Use the credential or secret required by the upstream configuration.
+    DB_PASSWORD:
+      label: Database password
       type: password
-    REDIS_HOST:
-      label: Redis host
-      help: Enter the deployment value described in the upstream setup guide.
-    REDIS_PORT:
-      label: Redis port
-      help: Enter the deployment value described in the upstream setup guide.
+      generate: {format: alnum, length: 32}
+      help: Use Generate. Password of the bundled MongoDB account. Letters and digits only.
     REDIS_PASSWORD:
       label: Redis password
-      help: Use the credential or secret required by the upstream configuration.
       type: password
+      generate: {format: alnum, length: 32}
+      help: Use Generate. Password of the bundled Redis cache. Letters and digits only.
     PORT:
       label: HTTP port
       help: The app listens on TCP port 9157 on its default Docker network. Nex does not publish it on host
@@ -50,6 +45,12 @@ x-nex:
     UPLOADS:
       label: Form uploads
       help: Managed directory mounted at /app/static/upload. Choose storage writable by the application.
+    DB_DATA:
+      label: MongoDB data
+      help: Keep this folder on This host and back it up with the app stopped.
+    REDIS_DATA:
+      label: Redis data
+      help: Keep this folder on This host and back it up with the app stopped.
 services:
   heyform:
     image: docker.io/heyform/community-edition:v3.0.6
@@ -61,9 +62,30 @@ services:
       APP_HOMEPAGE_URL: ${PUBLIC_URL}
       SESSION_KEY: ${SESSION_KEY}
       FORM_ENCRYPTION_KEY: ${ENCRYPTION_KEY}
-      MONGO_URI: ${MONGO_URI}
-      REDIS_HOST: ${REDIS_HOST}
-      REDIS_PORT: ${REDIS_PORT:-6379}
+      MONGO_URI: mongodb://heyform:${DB_PASSWORD}@mongo:27017/heyform?authSource=admin
+      REDIS_HOST: redis
+      REDIS_PORT: '6379'
       REDIS_PASSWORD: ${REDIS_PASSWORD}
+    deploy:
+      replicas: 1
+  mongo:
+    image: docker.io/library/mongo:8
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: heyform
+      MONGO_INITDB_ROOT_PASSWORD: ${DB_PASSWORD}
+    volumes:
+    - ${DB_DATA}:/data/db
+    deploy:
+      replicas: 1
+  redis:
+    image: docker.io/library/redis:8
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+    command:
+    - sh
+    - -ec
+    - exec docker-entrypoint.sh redis-server --appendonly yes --requirepass "$$REDIS_PASSWORD"
+    volumes:
+    - ${REDIS_DATA}:/data
     deploy:
       replicas: 1

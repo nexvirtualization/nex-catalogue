@@ -2,10 +2,10 @@
 x-nex:
   name: Misskey
   summary: Run a federated social community
-  description: Create a PostgreSQL database and user and have a Redis-compatible server ready, then enter their
-    details and your public HTTPS origin when installing. Nex builds the Misskey configuration from those answers
-    at each start. To manage it yourself, put default.yml in the configuration folder; it is then used instead.
-    Configure a reverse proxy with WebSocket support before site setup.
+  description: Includes its own PostgreSQL database and Redis cache. Enter your public HTTPS origin when
+    installing. Nex builds the Misskey configuration from those answers at each start. To manage it
+    yourself, put default.yml in the configuration folder; it is then used instead. Configure a reverse
+    proxy with WebSocket support before site setup.
   category: communication
   website: https://misskey.io/
   source: https://github.com/misskey-dev/misskey
@@ -19,41 +19,21 @@ x-nex:
     service: misskey
     scheme: http
     port: 3000
-  works_with:
-  - postgresql
-  - valkey
   options:
     PUBLIC_URL:
       label: Public URL
       help: Full public address such as https://social.example.org/. It cannot be changed after the first
         post is federated.
-    DB_HOST:
-      label: Database host
-      help: Reachable PostgreSQL host name or address.
-    DB_PORT:
-      label: Database port
-      help: PostgreSQL port. Leave empty for 5432.
-    DB_NAME:
-      label: Database name
-      help: Name of the prepared PostgreSQL database.
-    DB_USER:
-      label: Database user
-      help: PostgreSQL user that owns the database.
-    DB_PASS:
+    DB_PASSWORD:
       label: Database password
       type: password
-      help: Password of that user. Do not use double quotes or backslashes.
-    REDIS_HOST:
-      label: Redis host
-      help: Reachable Redis-compatible host name or address.
-    REDIS_PORT:
-      label: Redis port
-      help: Redis-compatible port. Leave empty for 6379.
-    REDIS_PASS:
-      label: Redis password
+      generate: {format: alnum, length: 32}
+      help: Use Generate. Password of the bundled PostgreSQL account. Letters and digits only.
+    REDIS_PASSWORD:
+      label: Cache password
       type: password
-      help: Leave empty when the Redis-compatible server needs no password. Do not use double quotes or
-        backslashes.
+      generate: {format: alnum, length: 32}
+      help: Use Generate. Password of the bundled Redis cache. Letters and digits only.
     PORT:
       label: Web port
       help: The app listens on TCP port 3000 on its default Docker network. Nex does not publish it on host
@@ -66,6 +46,12 @@ x-nex:
       label: Uploaded media
       help: Select This host. Give the container user (991:991) write access for uploads and federated
         attachments. Include this folder in a stopped Nex backup.
+    DB_DATA:
+      label: PostgreSQL data
+      help: Keep this folder on This host and back it up with the app stopped.
+    REDIS_DATA:
+      label: Redis data
+      help: Keep this folder on This host and back it up with the app stopped.
 services:
   misskey:
     image: misskey/misskey:latest
@@ -81,31 +67,23 @@ services:
       port: 3000
       id: aidx
       db:
-        host: $$DB_HOST
-        port: $$DB_PORT
-        db: $$DB_NAME
-        user: $$DB_USER
-        pass: "$$DB_PASS"
+        host: postgres
+        port: 5432
+        db: misskey
+        user: misskey
+        pass: "$$DB_PASSWORD"
       redis:
-        host: $$REDIS_HOST
-        port: $$REDIS_PORT
+        host: redis
+        port: 6379
+        pass: "$$REDIS_PASSWORD"
       MISSKEY
-        if [ -n "$$REDIS_PASS" ]; then
-          printf '  pass: "%s"\n' "$$REDIS_PASS" >> /tmp/default.yml
-        fi
         export MISSKEY_CONFIG_YML=/tmp/default.yml
       fi
       exec node scripts/start.mjs --migrate
     environment:
       PUBLIC_URL: ${PUBLIC_URL}
-      DB_HOST: ${DB_HOST}
-      DB_PORT: ${DB_PORT:-5432}
-      DB_NAME: ${DB_NAME}
-      DB_USER: ${DB_USER}
-      DB_PASS: ${DB_PASS}
-      REDIS_HOST: ${REDIS_HOST}
-      REDIS_PORT: ${REDIS_PORT:-6379}
-      REDIS_PASS: ${REDIS_PASS:-}
+      DB_PASSWORD: ${DB_PASSWORD}
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
     # The image check reads port from default.yml, which may be missing, so check the port directly.
     healthcheck:
       test: [CMD, curl, -Sfso, /dev/null, 'http://localhost:3000/healthz']
@@ -117,5 +95,27 @@ services:
     volumes:
     - ${CONFIG}:/misskey/.config:ro
     - ${DATA}:/misskey/files
+    deploy:
+      replicas: 1
+  postgres:
+    image: docker.io/library/postgres:18
+    environment:
+      POSTGRES_DB: misskey
+      POSTGRES_USER: misskey
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+    volumes:
+    - ${DB_DATA}:/var/lib/postgresql
+    deploy:
+      replicas: 1
+  redis:
+    image: docker.io/library/redis:8
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+    command:
+    - sh
+    - -ec
+    - exec docker-entrypoint.sh redis-server --appendonly yes --requirepass "$$REDIS_PASSWORD"
+    volumes:
+    - ${REDIS_DATA}:/data
     deploy:
       replicas: 1

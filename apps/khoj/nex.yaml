@@ -2,7 +2,7 @@
 x-nex:
   name: Khoj
   summary: Use your own knowledge base with a configured model provider
-  description: Prepare PostgreSQL with pgvector. Sign in with your configured admin credentials on a
+  description: Includes its own PostgreSQL database with pgvector. Sign in with your configured admin credentials on a
     trusted HTTPS endpoint. This profile connects to model services you configure.
   category: ai
   website: https://github.com/khoj-ai/khoj
@@ -14,19 +14,11 @@ x-nex:
   web:
     port: 42110
   options:
-    POSTGRES_HOST:
-      label: PostgreSQL hostname
-      help: Reachable server with pgvector.
-    POSTGRES_DB:
-      label: Database name
-      help: Prepared Khoj database.
-    POSTGRES_USER:
-      label: Database username
-      help: Dedicated application user.
-    POSTGRES_PASSWORD:
+    DB_PASSWORD:
       label: Database password
       type: password
-      help: Password of that application account.
+      generate: {format: alnum, length: 32}
+      help: Use Generate. Password of the bundled PostgreSQL account. Letters and digits only.
     KHOJ_DJANGO_SECRET_KEY:
       label: Application signing secret
       type: password
@@ -44,6 +36,9 @@ x-nex:
     MODELS:
       label: Local model cache
       help: Keep local model cache in this managed folder between restarts.
+    DB_DATA:
+      label: PostgreSQL data
+      help: Keep this folder on This host and back it up with the app stopped.
     PORT:
       label: Web port
       help: The app listens on TCP port 42110 on its default Docker network. Nex does not publish it on host
@@ -58,10 +53,10 @@ services:
     environment:
       POSTGRES_PORT: '5432'
       KHOJ_DEBUG: 'false'
-      POSTGRES_HOST: ${POSTGRES_HOST}
-      POSTGRES_DB: ${POSTGRES_DB}
-      POSTGRES_USER: ${POSTGRES_USER}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_HOST: postgres
+      POSTGRES_DB: khoj
+      POSTGRES_USER: khoj
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
       KHOJ_DJANGO_SECRET_KEY: ${KHOJ_DJANGO_SECRET_KEY}
       KHOJ_ADMIN_EMAIL: ${KHOJ_ADMIN_EMAIL}
       KHOJ_ADMIN_PASSWORD: ${KHOJ_ADMIN_PASSWORD}
@@ -70,5 +65,15 @@ services:
     - ${MODELS}:/root/.cache
     ports:
     - ${PORT:-42110}:42110/tcp
+    deploy:
+      replicas: 1
+  postgres:
+    image: docker.io/pgvector/pgvector:pg18
+    environment:
+      POSTGRES_DB: khoj
+      POSTGRES_USER: khoj
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+    volumes:
+    - ${DB_DATA}:/var/lib/postgresql
     deploy:
       replicas: 1

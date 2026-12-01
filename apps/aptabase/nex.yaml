@@ -2,8 +2,8 @@
 x-nex:
   name: Aptabase
   summary: Measure application usage with privacy-focused analytics
-  description: Provide a PostgreSQL database; ClickHouse for the event data runs inside this app. Create
-    your account using the verification link in the app logs or configure SMTP.
+  description: Includes its own PostgreSQL database and ClickHouse event store. Create your account using the
+    verification link in the app logs or configure SMTP.
   category: monitoring
   website: https://aptabase.com/
   source: https://github.com/aptabase/aptabase
@@ -24,10 +24,11 @@ x-nex:
       label: Auth secret
       help: Use Generate to create a unique secret. Keep it unchanged, or every user is signed out.
       type: password
-    POSTGRES_CONNECTION:
-      label: PostgreSQL connection string
-      help: Use the Npgsql format Server=db;Port=5432;User Id=aptabase;Password=…;Database=aptabase.
+    DB_PASSWORD:
+      label: Database password
       type: password
+      generate: {format: alnum, length: 32}
+      help: Use Generate. Password of the bundled PostgreSQL account. Letters and digits only.
     CLICKHOUSE_PASSWORD:
       label: ClickHouse password
       help: Use Generate. Letters and digits only, because it is placed in a connection string. Keep it
@@ -36,6 +37,9 @@ x-nex:
     CLICKHOUSE_DATA:
       label: ClickHouse event data
       help: Select This host. Stores the analytics events. Include this folder in a stopped Nex backup.
+    DB_DATA:
+      label: PostgreSQL data
+      help: Keep this folder on This host and back it up with the app stopped.
     PORT:
       label: HTTP port
       help: The app listens on TCP port 8080 on its default Docker network. Nex does not publish it on host
@@ -48,11 +52,11 @@ services:
     environment:
       BASE_URL: ${PUBLIC_URL}
       AUTH_SECRET: ${AUTH_SECRET}
-      DATABASE_URL: ${POSTGRES_CONNECTION}
+      DATABASE_URL: Server=postgres;Port=5432;User Id=aptabase;Password=${DB_PASSWORD};Database=aptabase
       CLICKHOUSE_URL: Host=clickhouse;Port=8123;Username=aptabase;Password=${CLICKHOUSE_PASSWORD}
     deploy:
       replicas: 1
-      # ClickHouse may still be starting on first start, so retry quickly instead of staying down.
+      # PostgreSQL and ClickHouse may still be starting on first start, so retry quickly.
       restart_policy:
         condition: any
         delay: 5s
@@ -63,5 +67,15 @@ services:
       CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD}
     volumes:
     - ${CLICKHOUSE_DATA}:/var/lib/clickhouse
+    deploy:
+      replicas: 1
+  postgres:
+    image: docker.io/library/postgres:18
+    environment:
+      POSTGRES_DB: aptabase
+      POSTGRES_USER: aptabase
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+    volumes:
+    - ${DB_DATA}:/var/lib/postgresql
     deploy:
       replicas: 1

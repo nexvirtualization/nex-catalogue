@@ -2,15 +2,15 @@
 x-nex:
   name: Typebot
   summary: Build and publish conversational forms
-  description: Provision PostgreSQL, Redis, and SMTP. Route the builder and public viewer through their own
-    HTTPS addresses, then log in with the configured administrator email.
+  description: Includes its own PostgreSQL and Redis. Provide SMTP. Route the builder and public viewer
+    through their own HTTPS addresses, then log in with the configured administrator email.
   category: development
   website: https://typebot.io
   source: https://github.com/baptisteArno/typebot.io
   docs: https://docs.typebot.io/self-hosting/deploy/docker
   primary_service: typebot
-  post_install: Provision PostgreSQL, Redis, and SMTP. Route the builder and public viewer through their
-    own HTTPS addresses, then log in with the configured administrator email.
+  post_install: Provide SMTP. Route the builder and public viewer through their own HTTPS addresses, then log
+    in with the configured administrator email.
   license: AGPL-3.0
   architectures:
   - amd64
@@ -18,19 +18,22 @@ x-nex:
   web:
     port: 3000
   options:
-    DATABASE_URL:
-      label: Database url
-      help: Connection URL for the database. Percent-encode special characters in credentials.
+    DB_PASSWORD:
+      label: Database password
       type: password
+      generate: {format: alnum, length: 32}
+      help: Use Generate. Password of the bundled PostgreSQL account. Letters and digits only.
     ENCRYPTION_SECRET:
       label: Encryption secret
       help: Use Generate, which makes exactly 32 letters and digits. If Generate gives only 24 characters
         (older Nex), paste the output of openssl rand -hex 16 instead.
       type: password
       generate: {format: alnum, length: 32, max_length: 32}
-    REDIS_URL:
-      label: Redis url
-      help: Enter the deployment value described in the upstream setup guide.
+    REDIS_PASSWORD:
+      label: Redis password
+      type: password
+      generate: {format: alnum, length: 32}
+      help: Use Generate. Password of the bundled Redis cache. Letters and digits only.
     PUBLIC_URL:
       label: Public url
       help: Full browser-facing URL, including scheme and any nonstandard port.
@@ -67,6 +70,12 @@ x-nex:
       label: Viewer port
       help: The app listens on TCP port 3001 on its default Docker network. Nex does not publish it on host
         addresses.
+    DB_DATA:
+      label: PostgreSQL data
+      help: Keep this folder on This host and back it up with the app stopped.
+    REDIS_DATA:
+      label: Redis data
+      help: Keep this folder on This host and back it up with the app stopped.
 services:
   typebot:
     image: docker.io/library/caddy:latest
@@ -92,9 +101,9 @@ services:
   builder:
     image: docker.io/baptistearno/typebot-builder:latest
     environment:
-      DATABASE_URL: ${DATABASE_URL}
+      DATABASE_URL: postgresql://typebot:${DB_PASSWORD}@postgres:5432/typebot
       ENCRYPTION_SECRET: ${ENCRYPTION_SECRET}
-      REDIS_URL: ${REDIS_URL}
+      REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379
       NEXTAUTH_URL: ${PUBLIC_URL}
       NEXT_PUBLIC_VIEWER_URL: ${VIEWER_URL}
       ADMIN_EMAIL: ${ADMIN_EMAIL}
@@ -110,9 +119,9 @@ services:
   viewer:
     image: docker.io/baptistearno/typebot-viewer:latest
     environment:
-      DATABASE_URL: ${DATABASE_URL}
+      DATABASE_URL: postgresql://typebot:${DB_PASSWORD}@postgres:5432/typebot
       ENCRYPTION_SECRET: ${ENCRYPTION_SECRET}
-      REDIS_URL: ${REDIS_URL}
+      REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379
       NEXTAUTH_URL: ${PUBLIC_URL}
       NEXT_PUBLIC_VIEWER_URL: ${VIEWER_URL}
       ADMIN_EMAIL: ${ADMIN_EMAIL}
@@ -123,5 +132,27 @@ services:
       SMTP_SECURE: ${SMTP_SECURE:-false}
       NEXT_PUBLIC_SMTP_FROM: ${FROM_EMAIL}
       NODE_OPTIONS: --no-node-snapshot
+    deploy:
+      replicas: 1
+  postgres:
+    image: docker.io/library/postgres:18
+    environment:
+      POSTGRES_DB: typebot
+      POSTGRES_USER: typebot
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+    volumes:
+    - ${DB_DATA}:/var/lib/postgresql
+    deploy:
+      replicas: 1
+  redis:
+    image: docker.io/library/redis:8
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+    command:
+    - sh
+    - -ec
+    - exec docker-entrypoint.sh redis-server --appendonly yes --requirepass "$$REDIS_PASSWORD"
+    volumes:
+    - ${REDIS_DATA}:/data
     deploy:
       replicas: 1

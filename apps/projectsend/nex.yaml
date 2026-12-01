@@ -2,15 +2,15 @@
 x-nex:
   name: ProjectSend
   summary: Share files with specific clients
-  description: ProjectSend uses an existing MySQL or MariaDB database. Managed Nex storage keeps uploaded
-    files and service configuration.
+  description: Includes its own MariaDB database and completes the ProjectSend installer on first start.
+    Managed Nex storage keeps uploaded files and service configuration.
   category: management
   website: https://www.projectsend.org/
   source: https://github.com/projectsend/projectsend
   docs: https://docs.linuxserver.io/images/docker-projectsend/
   primary_service: projectsend
-  post_install: Prepare the external database. Open the web installer on a trusted network, connect the database
-    and create the first administrator.
+  post_install: Sign in as admin with the Administrator password. The first start creates the database
+    tables, which takes a minute.
   license: GPL-2.0
   architectures:
   - amd64
@@ -18,6 +18,23 @@ x-nex:
   web:
     port: 80
   options:
+    PUBLIC_URL:
+      label: Public web address
+      help: Full URL browsers will open, including https:// and any non-default port, for example
+        https://files.example.com. Used for links in pages and emails.
+    ADMIN_EMAIL:
+      label: Administrator email
+      help: Email address of the first administrator, admin.
+    ADMIN_PASSWORD:
+      label: Administrator password
+      type: password
+      generate: {format: alnum, length: 24}
+      help: Use Generate. Password of the first administrator, admin. Up to 60 characters.
+    DB_PASSWORD:
+      label: Database password
+      type: password
+      generate: {format: alnum, length: 32}
+      help: Use Generate. Password of the bundled MariaDB account. Letters and digits only.
     PORT:
       label: HTTP port
       help: The app listens on TCP port 80 on its default Docker network. Nex does not publish it on host
@@ -28,6 +45,9 @@ x-nex:
     DATA:
       label: Uploaded files
       help: Managed directory mounted at /data. Choose storage writable by the application.
+    DB_DATA:
+      label: MariaDB data
+      help: Keep this folder on This host and back it up with the app stopped.
 services:
   projectsend:
     image: lscr.io/linuxserver/projectsend:latest
@@ -36,5 +56,66 @@ services:
     volumes:
     - ${CONFIG}:/config
     - ${DATA}:/data
+    environment:
+      DB_PASSWORD: ${DB_PASSWORD}
+      PUBLIC_URL: ${PUBLIC_URL}
+      PS_ADMIN_EMAIL: ${ADMIN_EMAIL}
+      PS_ADMIN_PASSWORD: ${ADMIN_PASSWORD}
+    # Writes sys.config.php for the bundled database and submits the upstream installer form over loopback
+    # on first start, alongside the image init. ProjectSend appends its encryption key to the file itself.
+    entrypoint:
+    - /bin/sh
+    - -ec
+    - |-
+      conf=/config/projectsend/sys.config.php
+      if [ ! -f $$conf ]; then
+        mkdir -p /config/projectsend
+        cat > $$conf.tmp <<EOF
+      <?php
+      define('DB_DRIVER', 'mysql');
+      define('DB_NAME', 'projectsend');
+      define('DB_HOST', 'mariadb');
+      define('DB_PORT', '3306');
+      define('DB_USER', 'projectsend');
+      define('DB_PASSWORD', '$$DB_PASSWORD');
+      define('TABLES_PREFIX', 'tbl_');
+      define('SITE_LANG', 'en');
+      define('MAX_FILESIZE', 2048);
+      define('EMAIL_ENCODING', 'utf-8');
+      define('DEBUG', false);
+      define('UPDATE_CHANNEL', 'stable');
+      EOF
+        mv $$conf.tmp $$conf
+      fi
+      marker=/config/projectsend/.nex-installed
+      if [ ! -f $$marker ]; then
+        (
+          jar=/tmp/projectsend-install.cookies
+          until [ -f $$marker ]; do
+            sleep 10
+            page=$$(curl -sS -c $$jar -b $$jar -w '\n%{redirect_url}' http://127.0.0.1/install/index.php) || continue
+            case "$$page" in *already-installed.php) touch $$marker; break ;; *install_form*) ;; *) continue ;; esac
+            token=$$(printf '%s' "$$page" | sed -n 's/.*name="csrf_token"[^>]*value="\([^"]*\)".*/\1/p' | head -n1)
+            curl -fsS -o /dev/null -c $$jar -b $$jar http://127.0.0.1/install/index.php \
+              --data-urlencode "csrf_token=$$token" --data-urlencode install_title=ProjectSend \
+              --data-urlencode "base_uri=$${PUBLIC_URL%/}/" --data-urlencode admin_name=Administrator \
+              --data-urlencode admin_username=admin --data-urlencode "admin_email=$$PS_ADMIN_EMAIL" \
+              --data-urlencode "admin_pass=$$PS_ADMIN_PASSWORD" || true
+          done
+          echo 'projectsend installation completed'
+        ) &
+      fi
+      exec /init
+    deploy:
+      replicas: 1
+  mariadb:
+    image: docker.io/library/mariadb:11.8
+    environment:
+      MARIADB_DATABASE: projectsend
+      MARIADB_USER: projectsend
+      MARIADB_PASSWORD: ${DB_PASSWORD}
+      MARIADB_RANDOM_ROOT_PASSWORD: '1'
+    volumes:
+    - ${DB_DATA}:/var/lib/mysql
     deploy:
       replicas: 1

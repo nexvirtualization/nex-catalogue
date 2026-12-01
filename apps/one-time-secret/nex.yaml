@@ -2,8 +2,7 @@
 x-nex:
   name: One Time Secret
   summary: Share a private message with a single-use link
-  description: Provide an existing Redis-compatible backend and publish the app behind an HTTPS reverse
-    proxy. Use the browser with the configured public hostname when creating secret links.
+  description: Includes its own Redis database. Publish the app behind an HTTPS reverse proxy. Use the browser with the configured public hostname when creating secret links.
   category: security
   website: https://docs.onetimesecret.com
   source: https://github.com/onetimesecret/onetimesecret
@@ -17,16 +16,15 @@ x-nex:
     service: one-time-secret
     scheme: http
     port: 3000
-  works_with:
-  - valkey
   options:
     PUBLIC_HOST:
       label: Public Host
       help: Public DNS name for secret links, without a URL scheme.
-    CACHE_URL:
-      label: Redis connection string
-      help: Provide a complete Redis URL for the private backend.
+    REDIS_PASSWORD:
+      label: Database password
       type: password
+      generate: {format: alnum, length: 32}
+      help: Use Generate. Password of the bundled Redis database. Letters and digits only.
     APP_SECRET:
       label: Application encryption secret
       help: Use Generate to create a unique secret for this installation.
@@ -35,16 +33,31 @@ x-nex:
       label: Web port
       help: The app listens on TCP port 3000 on its default Docker network. Nex does not publish it on host
         addresses.
+    REDIS_DATA:
+      label: Redis data
+      help: Keep this folder on This host and back it up with the app stopped.
 services:
   one-time-secret:
     image: onetimesecret/onetimesecret:latest
     environment:
-      REDIS_URL: ${CACHE_URL}
+      REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379/0
       HOST: ${PUBLIC_HOST}
       SSL: 'true'
       RACK_ENV: production
       SECRET: ${APP_SECRET}
     ports:
     - ${PORT:-3000}:3000/tcp
+    deploy:
+      replicas: 1
+  redis:
+    image: docker.io/library/redis:8
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+    command:
+    - sh
+    - -ec
+    - exec docker-entrypoint.sh redis-server --appendonly yes --requirepass "$$REDIS_PASSWORD"
+    volumes:
+    - ${REDIS_DATA}:/data
     deploy:
       replicas: 1

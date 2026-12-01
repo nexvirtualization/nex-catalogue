@@ -2,21 +2,43 @@
 x-nex:
   name: PrestaShop
   summary: Build and manage an online shop
-  description: Prepare a MariaDB or MySQL database and finish the web installer on a trusted endpoint.
-    Set the shop address and configure HTTPS before taking orders.
+  description: Includes its own MariaDB database and installs the shop automatically on first start for the
+    public address in these settings. Sign in to the back office at that address followed by the Back office
+    folder, with the Administrator email and password. Configure HTTPS before taking orders.
   category: management
   website: https://github.com/PrestaShop/PrestaShop
   source: https://github.com/PrestaShop/PrestaShop
   docs: https://devdocs.prestashop-project.org/9/basics/installation/environments/docker/
   primary_service: prestashop
+  post_install: The first start installs the shop, which takes a few minutes. Open the public address
+    followed by /<Back office folder> and sign in with the Administrator email and password.
   scalable: false
   license: OSL-3.0
   web:
     port: 80
   options:
-    DB_SERVER:
-      label: Database hostname
-      help: Reachable MariaDB or MySQL address.
+    PUBLIC_URL:
+      label: Shop address
+      help: Full URL customers will open, including https:// and any non-default port, for example
+        https://shop.example.com. An https address turns on SSL in the shop.
+    ADMIN_EMAIL:
+      label: Administrator email
+      help: Back office sign-in email of the first employee.
+    ADMIN_PASSWORD:
+      label: Administrator password
+      type: password
+      generate: {format: alnum, length: 24}
+      help: Use Generate. Back office password of the first employee.
+    ADMIN_FOLDER:
+      label: Back office folder
+      type: password
+      generate: {format: alnum, length: 12, prefix: admin}
+      help: Use Generate. Secret folder name of the back office URL. Letters and digits only.
+    DB_PASSWORD:
+      label: Database password
+      type: password
+      generate: {format: alnum, length: 32}
+      help: Use Generate. Password of the bundled MariaDB account. Letters and digits only.
     DATA:
       label: Store files and extensions
       help: Keep store files and extensions in this managed folder between restarts.
@@ -24,14 +46,71 @@ x-nex:
       label: Web port
       help: The app listens on TCP port 80 on its default Docker network. Nex does not publish it on host
         addresses.
+    DB_DATA:
+      label: MariaDB data
+      help: Keep this folder on This host and back it up with the app stopped.
 services:
   prestashop:
     image: docker.io/prestashop/prestashop:latest
     environment:
-      DB_SERVER: ${DB_SERVER}
+      DB_SERVER: mariadb
+      DB_PORT: '3306'
+      DB_NAME: prestashop
+      DB_USER: prestashop
+      DB_PASSWD: ${DB_PASSWORD}
+      PS_INSTALL_AUTO: '0'
+      PUBLIC_URL: ${PUBLIC_URL}
+      NEX_ADMIN_FOLDER: ${ADMIN_FOLDER}
+      NEX_ADMIN_EMAIL: ${ADMIN_EMAIL}
+      NEX_ADMIN_PASSWORD: ${ADMIN_PASSWORD}
+    # Runs the upstream CLI installer on first start, then gives the randomly renamed admin folder the
+    # configured name. The image's own PS_INSTALL_AUTO path exits after a successful PrestaShop 9 install
+    # because the installer already removed the install folder it then tries to delete.
+    entrypoint:
+    - /bin/sh
+    - -ec
+    - |-
+      cd /var/www/html
+      if [ ! -f .nex-installed ]; then
+        if [ ! -f app/config/parameters.php ] || [ -d install ]; then
+          cp -n -R -T -p /tmp/data-ps/prestashop/ /var/www/html
+          cp -n -p /tmp/defines_custom.inc.php config/defines_custom.inc.php
+          until mysql -h "$$DB_SERVER" -P "$$DB_PORT" -u "$$DB_USER" -p"$$DB_PASSWD" -e status "$$DB_NAME" >/dev/null 2>&1; do
+            echo 'Waiting for MariaDB...'; sleep 5
+          done
+          case "$$PUBLIC_URL" in https://*) ssl=1 ;; *) ssl=0 ;; esac
+          host=$${PUBLIC_URL#*://}; host=$${host%%/*}
+          runuser -g www-data -u www-data -- php -d memory_limit=-1 install/index_cli.php \
+            --domain="$$host" --db_server="$$DB_SERVER:$$DB_PORT" --db_name="$$DB_NAME" --db_user="$$DB_USER" \
+            --db_password="$$DB_PASSWD" --prefix=ps_ --firstname=Shop --lastname=Administrator \
+            --password="$$NEX_ADMIN_PASSWORD" --email="$$NEX_ADMIN_EMAIL" --language=en --country=GB \
+            --all_languages=0 --newsletter=0 --send_email=0 --ssl=$$ssl
+          # A successful install removes the install folder itself; otherwise retry on the next start.
+          if [ -d install ]; then echo 'PrestaShop installation failed' >&2; exit 1; fi
+        fi
+        for d in admin[0-9][0-9][0-9]*; do
+          if [ -d "$$d" ] && [ "$$d" != "$$NEX_ADMIN_FOLDER" ] && [ ! -e "$$NEX_ADMIN_FOLDER" ]; then
+            mv "$$d" "$$NEX_ADMIN_FOLDER"
+            rm -rf var/cache/prod var/cache/dev
+          fi
+        done
+        touch .nex-installed
+      fi
+      exec docker-php-entrypoint /tmp/docker_run.sh
     volumes:
     - ${DATA}:/var/www/html
     ports:
     - ${PORT:-80}:80/tcp
+    deploy:
+      replicas: 1
+  mariadb:
+    image: docker.io/library/mariadb:11.8
+    environment:
+      MARIADB_DATABASE: prestashop
+      MARIADB_USER: prestashop
+      MARIADB_PASSWORD: ${DB_PASSWORD}
+      MARIADB_RANDOM_ROOT_PASSWORD: '1'
+    volumes:
+    - ${DB_DATA}:/var/lib/mysql
     deploy:
       replicas: 1

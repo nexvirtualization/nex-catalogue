@@ -2,43 +2,30 @@
 x-nex:
   name: Guacamole
   summary: Access remote desktops through an authenticated web gateway
-  description: Provision guacd and initialize PostgreSQL with the upstream Guacamole schema. Open /guacamole
-    and replace the initial credentials.
+  description: Includes guacd and its own PostgreSQL database, initialized with the upstream Guacamole schema
+    on first start. Open the web address, sign in as guacadmin with password guacadmin and replace that password
+    at once.
   category: management
   website: https://guacamole.apache.org
   source: https://github.com/apache/guacamole-server
   docs: https://guacamole.apache.org/doc/gug/guacamole-docker.html
   primary_service: guacamole
-  post_install: Provision guacd and initialize PostgreSQL with the upstream Guacamole schema. Open /guacamole
-    and replace the initial credentials.
+  post_install: Open the web address, sign in as guacadmin with password guacadmin and replace that password at
+    once.
   license: Apache-2.0
   architectures:
   - amd64
   web:
     port: 8080
   options:
-    GUACD_HOST:
-      label: Guacd host
-      help: Enter the deployment value described in the upstream setup guide.
-    GUACD_PORT:
-      label: Guacd port
-      help: Enter the deployment value described in the upstream setup guide.
-    DB_HOST:
-      label: Db host
-      help: Hostname or Nex connection name of the database service.
-    DB_PORT:
-      label: Db port
-      help: Enter the deployment value described in the upstream setup guide.
-    DB_NAME:
-      label: Db name
-      help: Enter the deployment value described in the upstream setup guide.
-    DB_USER:
-      label: Db user
-      help: Enter the deployment value described in the upstream setup guide.
     DB_PASSWORD:
-      label: Db password
-      help: Use the credential or secret required by the upstream configuration.
+      label: Database password
       type: password
+      generate: {format: alnum, length: 32}
+      help: Use Generate. Password of the bundled PostgreSQL account. Letters and digits only.
+    DB_DATA:
+      label: PostgreSQL data
+      help: Keep this folder on This host and back it up with the app stopped.
     PORT:
       label: HTTP port
       help: The app listens on TCP port 8080 on its default Docker network. Nex does not publish it on host
@@ -49,12 +36,52 @@ services:
     ports:
     - ${PORT:-8080}:8080/tcp
     environment:
-      GUACD_HOSTNAME: ${GUACD_HOST}
-      GUACD_PORT: ${GUACD_PORT:-4822}
-      POSTGRESQL_HOSTNAME: ${DB_HOST}
-      POSTGRESQL_PORT: ${DB_PORT:-5432}
-      POSTGRESQL_DATABASE: ${DB_NAME:-guacamole}
-      POSTGRESQL_USER: ${DB_USER}
+      WEBAPP_CONTEXT: ROOT
+      GUACD_HOSTNAME: guacd
+      GUACD_PORT: '4822'
+      POSTGRESQL_ENABLED: 'true'
+      POSTGRESQL_HOSTNAME: postgres
+      POSTGRESQL_PORT: '5432'
+      POSTGRESQL_DATABASE: guacamole
+      POSTGRESQL_USERNAME: guacamole
       POSTGRESQL_PASSWORD: ${DB_PASSWORD}
+    deploy:
+      replicas: 1
+  guacd:
+    image: docker.io/guacamole/guacd:latest
+    deploy:
+      replicas: 1
+  # Writes the upstream schema next to the database folder for PostgreSQL's first start, then idles.
+  schema:
+    image: docker.io/guacamole/guacamole:latest
+    user: 0:0
+    entrypoint:
+    - /bin/sh
+    - -ec
+    - |-
+      if [ ! -s /nex/db/guacamole-schema.sql ]; then
+        /opt/guacamole/bin/initdb.sh --postgresql > /nex/db/guacamole-schema.sql.tmp
+        mv /nex/db/guacamole-schema.sql.tmp /nex/db/guacamole-schema.sql
+      fi
+      exec setpriv --reuid=65534 --regid=65534 --clear-groups sleep infinity
+    volumes:
+    - ${DB_DATA}:/nex/db
+    deploy:
+      replicas: 1
+  postgres:
+    image: docker.io/library/postgres:18
+    environment:
+      POSTGRES_DB: guacamole
+      POSTGRES_USER: guacamole
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+    command:
+    - sh
+    - -ec
+    - |-
+      until [ -s /var/lib/postgresql/guacamole-schema.sql ]; do sleep 1; done
+      cp /var/lib/postgresql/guacamole-schema.sql /docker-entrypoint-initdb.d/
+      exec docker-entrypoint.sh postgres
+    volumes:
+    - ${DB_DATA}:/var/lib/postgresql
     deploy:
       replicas: 1

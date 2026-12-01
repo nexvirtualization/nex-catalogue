@@ -2,25 +2,24 @@
 x-nex:
   name: Ghostfolio
   summary: Wealth management software to keep track of stocks, ETFs and cryptocurrencies
-  description: Wealth management software to keep track of stocks, ETFs and cryptocurrencies.
+  description: Wealth management software to keep track of stocks, ETFs and cryptocurrencies. Includes its own
+    PostgreSQL database and Redis cache.
   category: finance
   source: https://github.com/ghostfolio/ghostfolio
   website: https://ghostfol.io/
   docs: https://github.com/ghostfolio/ghostfolio#self-hosting
   primary_service: ghostfolio
   options:
-    DATABASE_URL:
-      label: Database url
+    DB_PASSWORD:
+      label: Database password
       type: password
-      help: Use a unique value and keep it with the application backups.
-    REDIS_HOST:
-      label: Redis host
-    REDIS_PORT:
-      label: Redis port
+      generate: {format: alnum, length: 32}
+      help: Use Generate. Password of the bundled PostgreSQL account. Letters and digits only.
     REDIS_PASSWORD:
-      label: Redis password
+      label: Cache password
       type: password
-      help: Use a unique value and keep it with the application backups.
+      generate: {format: alnum, length: 32}
+      help: Use Generate. Password of the bundled Redis cache. Letters and digits only.
     ACCESS_TOKEN_SALT:
       label: Access token salt
       type: password
@@ -33,8 +32,14 @@ x-nex:
       label: Port 3333/tcp
       help: The app listens on TCP port 3333 on its default Docker network. Nex does not publish it on host
         addresses.
-  post_install: Provision PostgreSQL and authenticated Redis. Store the first administrator access token securely.
-    Back up the database and keep the signing secrets.
+    DB_DATA:
+      label: PostgreSQL data
+      help: Keep this folder on This host and back it up with the app stopped.
+    REDIS_DATA:
+      label: Redis data
+      help: Keep this folder on This host and back it up with the app stopped.
+  post_install: Store the first administrator access token securely. Back up the database and keep the
+    signing secrets.
   web:
     port: 3333
 services:
@@ -43,11 +48,33 @@ services:
     deploy:
       replicas: 1
     environment:
-      DATABASE_URL: ${DATABASE_URL}
-      REDIS_HOST: ${REDIS_HOST}
-      REDIS_PORT: ${REDIS_PORT:-6379}
+      DATABASE_URL: postgresql://ghostfolio:${DB_PASSWORD}@postgres:5432/ghostfolio?connect_timeout=300&sslmode=prefer
+      REDIS_HOST: redis
+      REDIS_PORT: '6379'
       REDIS_PASSWORD: ${REDIS_PASSWORD}
       ACCESS_TOKEN_SALT: ${ACCESS_TOKEN_SALT}
       JWT_SECRET_KEY: ${JWT_SECRET}
     ports:
     - ${PORT:-3333}:3333/tcp
+  postgres:
+    image: docker.io/library/postgres:18
+    environment:
+      POSTGRES_DB: ghostfolio
+      POSTGRES_USER: ghostfolio
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+    volumes:
+    - ${DB_DATA}:/var/lib/postgresql
+    deploy:
+      replicas: 1
+  redis:
+    image: docker.io/library/redis:8
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+    command:
+    - sh
+    - -ec
+    - exec docker-entrypoint.sh redis-server --appendonly yes --requirepass "$$REDIS_PASSWORD"
+    volumes:
+    - ${REDIS_DATA}:/data
+    deploy:
+      replicas: 1

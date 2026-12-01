@@ -9,6 +9,15 @@ x-nex:
   docs: https://docs.ejabberd.im/CONTAINER/
   primary_service: ejabberd
   options:
+    ADMIN_USER:
+      label: Administrator name
+      help: Account registered on start when missing and listed as administrator in the seeded ejabberd.yml.
+        Lowercase letters, digits, dots, hyphens and underscores. Leave empty for admin.
+    ADMIN_PASSWORD:
+      label: Administrator password
+      type: password
+      generate: {format: alnum, length: 24}
+      help: Use Generate. Letters and digits only. Used only when the account does not exist yet.
     CONFIG:
       label: Config folder
       help: Choose the Nex-managed folder mounted at /nex-conf. The default ejabberd.yml, certificates and
@@ -28,9 +37,11 @@ x-nex:
       label: Port 5269/tcp
       help: The app listens on TCP port 5269 on its default Docker network. Nex does not publish it on host
         addresses.
-  post_install: The first start copies the image defaults (host localhost, self-signed certificate) into the
-    Config folder. Edit ejabberd.yml and the certificates there for your XMPP domain, then restart. Register
-    the administrator with ejabberdctl register in the ejabberd service and open /admin on the HTTP listener.
+  post_install: Open /admin on the HTTP listener and sign in as the administrator name followed by
+    @localhost, with the administrator password. The first start copies the image defaults (host localhost,
+    self-signed certificate) into the Config folder. To serve your XMPP domain, change HOST and ADMIN in
+    ejabberd.yml there and replace the certificates, then restart; the administrator is then registered on
+    the new host.
   web:
     port: 5280
     path: /admin/
@@ -39,14 +50,32 @@ services:
     image: docker.io/ejabberd/ecs:latest
     environment:
       ETC_DIR: /nex-conf
+      ADMIN_USER: ${ADMIN_USER:-admin}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD}
     # Start as root only to seed the config and hand both folders to the ejabberd user, then drop to it.
     user: 0:0
     entrypoint:
     - /bin/sh
     - -ec
     - |
-      [ -s /nex-conf/ejabberd.yml ] || cp -pn /home/ejabberd/conf/* /nex-conf/
+      case "$$ADMIN_USER" in
+        ''|*[!a-z0-9._-]*) echo "Administrator name must use lowercase letters, digits, dots, hyphens and underscores" >&2; exit 1 ;;
+      esac
+      if [ ! -s /nex-conf/ejabberd.yml ]; then
+        cp -pn /home/ejabberd/conf/* /nex-conf/
+        sed -i "s/^  ADMIN: .*/  ADMIN: \"$$ADMIN_USER@localhost\"/" /nex-conf/ejabberd.yml
+      fi
       chown -R ejabberd:ejabberd /nex-conf /home/ejabberd/database
+      # Once the node answers, register the administrator on the configured host unless it exists. This
+      # stands in for CTL_ON_START, which would print the password in the log.
+      host=$$(sed -n 's/^  HOST: *//p' /nex-conf/ejabberd.yml | tr -d '"' | head -n 1)
+      NEX_ADMIN_JID="$$ADMIN_USER $${host:-localhost}"
+      (
+        ctl() { su -s /bin/sh ejabberd -c "/home/ejabberd/bin/ejabberdctl $$*"; }
+        until ctl status > /dev/null 2>&1; do sleep 3; done
+        if ctl check_account $$NEX_ADMIN_JID > /dev/null 2>&1; then exit 0; fi
+        ctl register $$NEX_ADMIN_JID "$$ADMIN_PASSWORD" && echo "Registered administrator $$ADMIN_USER@$${host:-localhost}"
+      ) &
       exec su -s /bin/sh ejabberd -c 'exec /sbin/tini -- /home/ejabberd/bin/ejabberdctl foreground'
     deploy:
       replicas: 1

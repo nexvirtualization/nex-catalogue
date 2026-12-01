@@ -2,17 +2,15 @@
 x-nex:
   name: Zabbix
   summary: Monitor servers and services with Zabbix
-  description: Provision PostgreSQL and give the app credentials for the same database. Change the upstream
-    initial administrator login on a trusted network. Use the installed app network for local monitoring
-    components.
+  description: Includes its own PostgreSQL database. Change the upstream initial administrator login on a
+    trusted network. Use the installed app network for local monitoring components.
   category: monitoring
   website: https://www.zabbix.com/
   source: https://github.com/zabbix/zabbix
   docs: https://www.zabbix.com/documentation/current/en/manual/installation/containers
   primary_service: zabbix
-  post_install: Provision PostgreSQL and give the app credentials for the same database. Change the upstream
-    initial administrator login on a trusted network. Use the installed app network for local monitoring
-    components.
+  post_install: Change the upstream initial administrator login on a trusted network. Use the installed app
+    network for local monitoring components.
   license: AGPL-3.0
   architectures:
   - amd64
@@ -20,36 +18,28 @@ x-nex:
   web:
     port: 8080
   options:
-    DB_HOST:
-      label: Db host
-      help: Hostname or Nex connection name of the database service.
-    DB_PORT:
-      label: Db port
-      help: Enter the deployment value described in the upstream setup guide.
-    DB_NAME:
-      label: Db name
-      help: Enter the deployment value described in the upstream setup guide.
-    DB_USER:
-      label: Db user
-      help: Enter the deployment value described in the upstream setup guide.
     DB_PASSWORD:
-      label: Db password
-      help: Use the credential or secret required by the upstream configuration.
+      label: Database password
       type: password
+      generate: {format: alnum, length: 32}
+      help: Use Generate. Password of the bundled PostgreSQL account. Letters and digits only.
     PORT:
       label: HTTP port
       help: The app listens on TCP port 8080 on its default Docker network. Nex does not publish it on host
         addresses.
+    DB_DATA:
+      label: PostgreSQL data
+      help: Keep this folder on This host and back it up with the app stopped.
 services:
   zabbix:
     image: docker.io/zabbix/zabbix-web-nginx-pgsql:alpine-7.4-latest
     ports:
     - ${PORT:-8080}:8080/tcp
     environment:
-      DB_SERVER_HOST: ${DB_HOST}
-      DB_SERVER_PORT: ${DB_PORT:-5432}
-      POSTGRES_DB: ${DB_NAME:-zabbix}
-      POSTGRES_USER: ${DB_USER}
+      DB_SERVER_HOST: postgres
+      DB_SERVER_PORT: '5432'
+      POSTGRES_DB: zabbix
+      POSTGRES_USER: zabbix
       POSTGRES_PASSWORD: ${DB_PASSWORD}
       ZBX_SERVER_HOST: zabbix-server
       PHP_TZ: UTC
@@ -58,10 +48,20 @@ services:
   zabbix-server:
     image: docker.io/zabbix/zabbix-server-pgsql:alpine-7.4-latest
     environment:
-      DB_SERVER_HOST: ${DB_HOST}
-      DB_SERVER_PORT: ${DB_PORT:-5432}
-      POSTGRES_DB: ${DB_NAME:-zabbix}
-      POSTGRES_USER: ${DB_USER}
+      DB_SERVER_HOST: postgres
+      DB_SERVER_PORT: '5432'
+      POSTGRES_DB: zabbix
+      POSTGRES_USER: zabbix
       POSTGRES_PASSWORD: ${DB_PASSWORD}
+    deploy:
+      replicas: 1
+  postgres:
+    image: docker.io/library/postgres:17-alpine
+    environment:
+      POSTGRES_DB: zabbix
+      POSTGRES_USER: zabbix
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+    volumes:
+    - ${DB_DATA}:/var/lib/postgresql/data
     deploy:
       replicas: 1

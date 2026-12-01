@@ -2,8 +2,7 @@
 x-nex:
   name: Spliit
   summary: Split expenses and track group balances
-  description: Create a PostgreSQL database and grant the application user permission to run migrations.
-    Configure an HTTPS route limited to intended groups if sensitive expenditure is entered.
+  description: Includes its own PostgreSQL database. Configure an HTTPS route limited to intended groups if sensitive expenditure is entered.
   category: finance
   website: https://spliit.app/
   source: https://github.com/spliit-app/spliit
@@ -17,25 +16,36 @@ x-nex:
     service: spliit
     scheme: http
     port: 3000
-  works_with:
-  - postgresql
   options:
-    DATABASE_URL:
-      label: Database connection string
-      help: Create the database and its dedicated user first. Supply a complete PostgreSQL URI with a
-        percent-encoded password. Nex applications can use the database app connection name and port 5432.
+    DB_PASSWORD:
+      label: Database password
       type: password
+      generate: {format: alnum, length: 32}
+      help: Use Generate. Password of the bundled PostgreSQL account. Letters and digits only.
     PORT:
       label: Web port
       help: The app listens on TCP port 3000 on its default Docker network. Nex does not publish it on host
         addresses.
+    DB_DATA:
+      label: PostgreSQL data
+      help: Keep this folder on This host and back it up with the app stopped.
 services:
   spliit:
     image: ghcr.io/spliit-app/spliit:latest
     environment:
-      POSTGRES_PRISMA_URL: ${DATABASE_URL}
-      POSTGRES_URL_NON_POOLING: ${DATABASE_URL}
+      POSTGRES_PRISMA_URL: postgresql://spliit:${DB_PASSWORD}@postgres:5432/spliit
+      POSTGRES_URL_NON_POOLING: postgresql://spliit:${DB_PASSWORD}@postgres:5432/spliit
     ports:
     - ${PORT:-3000}:3000/tcp
+    deploy:
+      replicas: 1
+  postgres:
+    image: docker.io/library/postgres:18
+    environment:
+      POSTGRES_DB: spliit
+      POSTGRES_USER: spliit
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+    volumes:
+    - ${DB_DATA}:/var/lib/postgresql
     deploy:
       replicas: 1

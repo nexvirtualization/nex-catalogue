@@ -2,15 +2,14 @@
 x-nex:
   name: bewCloud
   summary: Run a personal cloud for files, notes and feeds
-  description: Provision the supported PostgreSQL database. Use your configured HTTPS origin and complete
-    account setup before adding files.
+  description: Includes its own PostgreSQL database and applies its migrations on start. Use your configured
+    HTTPS origin and complete account setup before adding files.
   category: productivity
   website: https://bewcloud.com
   source: https://github.com/bewcloud/bewcloud
   docs: https://github.com/bewcloud/bewcloud#running-locally-and-via-docker
   primary_service: bewcloud
-  post_install: Provision the supported PostgreSQL database. Use your configured HTTPS origin and complete
-    account setup before adding files.
+  post_install: Use your configured HTTPS origin and complete account setup before adding files.
   license: AGPL-3.0
   architectures:
   - amd64
@@ -21,22 +20,11 @@ x-nex:
     PUBLIC_URL:
       label: Public url
       help: Full browser-facing URL, including scheme and any nonstandard port.
-    DB_HOST:
-      label: Db host
-      help: Hostname or Nex connection name of the database service.
-    DB_USER:
-      label: Db user
-      help: Enter the deployment value described in the upstream setup guide.
     DB_PASSWORD:
-      label: Db password
-      help: Use the credential or secret required by the upstream configuration.
+      label: Database password
       type: password
-    DB_NAME:
-      label: Db name
-      help: Enter the deployment value described in the upstream setup guide.
-    DB_PORT:
-      label: Db port
-      help: Enter the deployment value described in the upstream setup guide.
+      generate: {format: alnum, length: 32}
+      help: Use Generate. Password of the bundled PostgreSQL account. Letters and digits only.
     JWT_SECRET:
       label: Jwt secret
       help: Use the credential or secret required by the upstream configuration.
@@ -52,9 +40,18 @@ x-nex:
     DATA:
       label: Cloud files
       help: Managed directory mounted at /app/data-files. Choose storage writable by the application.
+    DB_DATA:
+      label: PostgreSQL data
+      help: Keep this folder on This host and back it up with the app stopped.
 services:
   bewcloud:
     image: ghcr.io/bewcloud/bewcloud:v4.23.1
+    command:
+    - sh
+    - -ec
+    - |-
+      until deno task migrate-db; do sleep 3; done
+      exec deno task preview
     ports:
     - ${PORT:-8053}:8053/tcp
     volumes:
@@ -62,15 +59,25 @@ services:
     environment:
       PORT: '8053'
       BASE_URL: ${PUBLIC_URL}
-      POSTGRESQL_HOST: ${DB_HOST}
-      POSTGRESQL_USER: ${DB_USER}
+      POSTGRESQL_HOST: postgres
+      POSTGRESQL_USER: bewcloud
       POSTGRESQL_PASSWORD: ${DB_PASSWORD}
-      POSTGRESQL_DBNAME: ${DB_NAME:-bewcloud}
-      POSTGRESQL_PORT: ${DB_PORT:-5432}
+      POSTGRESQL_DBNAME: bewcloud
+      POSTGRESQL_PORT: '5432'
       JWT_SECRET: ${JWT_SECRET}
       PASSWORD_SALT: ${PASSWORD_SALT}
       CONFIG_ALLOW_SIGNUPS: 'true'
       CONFIG_ENABLED_APPS: news,notes,photos
       CONFIG_FILES_ROOT_PATH: data-files
+    deploy:
+      replicas: 1
+  postgres:
+    image: docker.io/library/postgres:18
+    environment:
+      POSTGRES_DB: bewcloud
+      POSTGRES_USER: bewcloud
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+    volumes:
+    - ${DB_DATA}:/var/lib/postgresql
     deploy:
       replicas: 1

@@ -2,7 +2,7 @@
 x-nex:
   name: EspoCRM
   summary: Manage customer relationships, sales and service records
-  description: Create a private MariaDB database before deploying. Sign in as admin with the configured
+  description: Includes its own MariaDB database. Sign in as admin with the configured
     password and configure workflow scheduling separately if needed.
   category: management
   website: https://github.com/espocrm/espocrm
@@ -14,19 +14,11 @@ x-nex:
   web:
     port: 80
   options:
-    ESPOCRM_DATABASE_HOST:
-      label: Database hostname
-      help: Reachable MariaDB server.
-    ESPOCRM_DATABASE_NAME:
-      label: Database name
-      help: Prepared MariaDB database.
-    ESPOCRM_DATABASE_USER:
-      label: Database user
-      help: Dedicated application account.
-    ESPOCRM_DATABASE_PASSWORD:
+    DB_PASSWORD:
       label: Database password
       type: password
-      help: Password of that database user.
+      generate: {format: alnum, length: 32}
+      help: Use Generate. Password of the bundled MariaDB account. Letters and digits only.
     ESPOCRM_ADMIN_PASSWORD:
       label: Initial administrator password
       type: password
@@ -43,6 +35,9 @@ x-nex:
     CLIENT:
       label: Browser customizations
       help: Keep browser customizations in this managed folder between restarts.
+    DB_DATA:
+      label: MariaDB data
+      help: Keep this folder on This host and back it up with the app stopped.
     PORT:
       label: Web port
       help: The app listens on TCP port 80 on its default Docker network. Nex does not publish it on host
@@ -53,10 +48,10 @@ services:
     environment:
       ESPOCRM_DATABASE_PLATFORM: Mysql
       ESPOCRM_ADMIN_USERNAME: admin
-      ESPOCRM_DATABASE_HOST: ${ESPOCRM_DATABASE_HOST}
-      ESPOCRM_DATABASE_NAME: ${ESPOCRM_DATABASE_NAME}
-      ESPOCRM_DATABASE_USER: ${ESPOCRM_DATABASE_USER}
-      ESPOCRM_DATABASE_PASSWORD: ${ESPOCRM_DATABASE_PASSWORD}
+      ESPOCRM_DATABASE_HOST: mariadb
+      ESPOCRM_DATABASE_NAME: espocrm
+      ESPOCRM_DATABASE_USER: espocrm
+      ESPOCRM_DATABASE_PASSWORD: ${DB_PASSWORD}
       ESPOCRM_ADMIN_PASSWORD: ${ESPOCRM_ADMIN_PASSWORD}
       ESPOCRM_SITE_URL: ${PUBLIC_URL}
     volumes:
@@ -65,5 +60,16 @@ services:
     - ${CLIENT}:/var/www/html/client/custom
     ports:
     - ${PORT:-80}:80/tcp
+    deploy:
+      replicas: 1
+  mariadb:
+    image: docker.io/library/mariadb:11.8
+    environment:
+      MARIADB_DATABASE: espocrm
+      MARIADB_USER: espocrm
+      MARIADB_PASSWORD: ${DB_PASSWORD}
+      MARIADB_RANDOM_ROOT_PASSWORD: '1'
+    volumes:
+    - ${DB_DATA}:/var/lib/mysql
     deploy:
       replicas: 1

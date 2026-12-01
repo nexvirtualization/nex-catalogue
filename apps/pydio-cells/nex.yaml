@@ -2,15 +2,15 @@
 x-nex:
   name: Pydio
   summary: Share and synchronize files with Pydio Cells
-  description: Pydio Cells connects to an existing supported database. The container keeps application files
-    in managed storage.
+  description: Includes its own MariaDB database and configures Cells unattended on first start. Sign in as
+    admin with the Administrator password. The container keeps configuration and file data in managed storage.
   category: management
   website: https://pydio.com/
   source: https://github.com/pydio/cells
-  docs: https://docs.linuxserver.io/images/docker-pydio-cells/
+  docs: https://docs.pydio.com/cells/
   primary_service: pydio-cells
-  post_install: Provision a compatible MySQL server, then use the browser installer and enter your database
-    details. Preserve the configured external HTTPS URL.
+  post_install: Sign in as admin with the Administrator password. The first start configures the database,
+    which takes a few minutes.
   license: AGPL-3.0
   architectures:
   - amd64
@@ -20,22 +20,80 @@ x-nex:
   options:
     PUBLIC_URL:
       label: External URL
-      help: Full browser-facing HTTPS URL for Cells.
+      help: Full browser-facing URL for Cells, including https:// and any non-default port.
+    ADMIN_PASSWORD:
+      label: Administrator password
+      type: password
+      generate: {format: alnum, length: 24}
+      help: Use Generate. Password of the Cells administrator account admin.
     PORT:
       label: HTTP port
       help: The app listens on TCP port 8080 on its default Docker network. Nex does not publish it on host
         addresses.
     CONFIG:
       label: Pydio configuration and file data
-      help: Managed directory mounted at /config. Choose storage writable by the application.
+      help: Managed directory mounted at /var/cells. Choose storage writable by the application.
+    DB_PASSWORD:
+      label: Database password
+      type: password
+      generate: {format: alnum, length: 32}
+      help: Use Generate. Password of the bundled MariaDB account. Letters and digits only.
+    DB_DATA:
+      label: MariaDB data
+      help: Keep this folder on This host and back it up with the app stopped.
 services:
   pydio-cells:
-    image: lscr.io/linuxserver/pydio-cells:latest
+    image: docker.io/pydio/cells:latest
     ports:
     - ${PORT:-8080}:8080/tcp
     volumes:
-    - ${CONFIG}:/config
+    - ${CONFIG}:/var/cells
     environment:
-      EXTERNALURL: ${PUBLIC_URL}
+      CELLS_SITE_BIND: 0.0.0.0:8080
+      CELLS_SITE_EXTERNAL: ${PUBLIC_URL}
+      CELLS_SITE_NO_TLS: 'true'
+      CELLS_INSTALL_YAML: /tmp/nex-install.yml
+      DB_PASSWORD: ${DB_PASSWORD}
+      CELLS_ADMIN_PASSWORD: ${ADMIN_PASSWORD}
+    # Runs the unattended `cells configure` from a generated install file on first start (it exits when
+    # done), then starts Cells.
+    entrypoint:
+    - /sbin/tini
+    - --
+    - /bin/sh
+    - -ec
+    - |-
+      if ! cells admin config check >/dev/null 2>&1; then
+        umask 077
+        cat > /tmp/nex-install.yml <<EOF
+      frontendlogin: admin
+      frontendpassword: $$CELLS_ADMIN_PASSWORD
+      frontendrepeatpassword: $$CELLS_ADMIN_PASSWORD
+      dbconnectiontype: tcp
+      dbtcphostname: mariadb
+      dbtcpport: 3306
+      dbtcpname: pydio
+      dbtcpuser: pydio
+      dbtcppassword: $$DB_PASSWORD
+      EOF
+        umask 022
+        cells configure
+      fi
+      unset DB_PASSWORD CELLS_ADMIN_PASSWORD CELLS_INSTALL_YAML
+      exec cells start
+    deploy:
+      replicas: 1
+  mariadb:
+    image: docker.io/library/mariadb:11.8
+    environment:
+      MARIADB_DATABASE: pydio
+      MARIADB_USER: pydio
+      MARIADB_PASSWORD: ${DB_PASSWORD}
+      MARIADB_RANDOM_ROOT_PASSWORD: '1'
+    command:
+    - --character-set-server=utf8mb4
+    - --collation-server=utf8mb4_unicode_ci
+    volumes:
+    - ${DB_DATA}:/var/lib/mysql
     deploy:
       replicas: 1

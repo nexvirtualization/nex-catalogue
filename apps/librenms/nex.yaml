@@ -2,7 +2,7 @@
 x-nex:
   name: LibreNMS
   summary: Monitor your network equipment over SNMP
-  description: Prepare MariaDB. Configure the equipment you administer from the web interface and keep
+  description: Includes its own MariaDB database. Configure the equipment you administer from the web interface and keep
     the discovery service on your trusted management network. Additional dispatcher features use an
     upstream sidecar.
   category: monitoring
@@ -15,19 +15,11 @@ x-nex:
   web:
     port: 8000
   options:
-    DB_HOST:
-      label: Database hostname
-      help: Reachable MariaDB server.
-    DB_NAME:
-      label: Database name
-      help: Prepared LibreNMS database.
-    DB_USER:
-      label: Database user
-      help: Dedicated application database account.
     DB_PASSWORD:
       label: Database password
       type: password
-      help: Password of that database account.
+      generate: {format: alnum, length: 32}
+      help: Use Generate. Password of the bundled MariaDB account. Letters and digits only.
     DATA:
       label: Monitoring settings and histories
       help: Keep monitoring settings and histories in this managed folder between restarts.
@@ -35,6 +27,9 @@ x-nex:
       label: Web port
       help: The app listens on TCP port 8000 on its default Docker network. Nex does not publish it on host
         addresses.
+    DB_DATA:
+      label: MariaDB data
+      help: Keep this folder on This host and back it up with the app stopped.
 services:
   librenms:
     image: docker.io/librenms/librenms:latest
@@ -42,13 +37,30 @@ services:
       DB_TIMEOUT: '60'
       PUID: '1000'
       PGID: '1000'
-      DB_HOST: ${DB_HOST}
-      DB_NAME: ${DB_NAME}
-      DB_USER: ${DB_USER}
+      DB_HOST: mariadb
+      DB_NAME: librenms
+      DB_USER: librenms
       DB_PASSWORD: ${DB_PASSWORD}
     volumes:
     - ${DATA}:/data
     ports:
     - ${PORT:-8000}:8000/tcp
+    deploy:
+      replicas: 1
+  mariadb:
+    image: docker.io/library/mariadb:11.8
+    command:
+    - mariadbd
+    - --innodb-file-per-table=1
+    - --lower-case-table-names=0
+    - --character-set-server=utf8mb4
+    - --collation-server=utf8mb4_unicode_ci
+    environment:
+      MARIADB_DATABASE: librenms
+      MARIADB_USER: librenms
+      MARIADB_PASSWORD: ${DB_PASSWORD}
+      MARIADB_RANDOM_ROOT_PASSWORD: '1'
+    volumes:
+    - ${DB_DATA}:/var/lib/mysql
     deploy:
       replicas: 1

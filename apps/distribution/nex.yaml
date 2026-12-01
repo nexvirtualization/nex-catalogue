@@ -1,24 +1,21 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 x-nex:
   name: Distribution Registry
-  summary: Run a load-balanced container image registry on S3
-  description: An OCI image registry backed by AWS S3 or a compatible object store. All copies share the bucket,
-    upload-signing secret and the single registry login you set below. On every start the app installs the
-    htpasswd tool from the Alpine package mirror (internet access needed) and builds its bcrypt password file
-    from that login, so no file needs preparing. Terminate TLS at a reverse proxy and forward to the app on port
-    5000. Bootstrap with one copy, test login and push, then increase Copies. Back up the S3 bucket and
-    credentials independently.
+  summary: Run a private container image registry
+  description: An OCI image registry that stores image layers in a local folder, protected by the single
+    registry login you set below. On every start the app installs the htpasswd tool from the Alpine package
+    mirror (internet access needed) and builds its bcrypt password file from that login, so no file needs
+    preparing. Terminate TLS at a reverse proxy and forward to the app on port 5000.
   category: development
   website: https://distribution.github.io/distribution/about/deploying/
   source: https://github.com/distribution/distribution
   docs: https://distribution.github.io/distribution/about/deploying/
   license: Apache-2.0
   primary_service: distribution
+  scalable: false
   web:
     port: 5000
     path: /v2/
-  scale:
-    - distribution
   options:
     PORT:
       label: Port
@@ -33,29 +30,17 @@ x-nex:
       help: Password for docker login, at most 72 characters (bcrypt limit). Use Generate for a strong value.
         Changing it takes effect after the app restarts.
       type: password
-    S3_BUCKET:
-      label: S3 bucket
-      help: Create a private bucket first. Use a dedicated bucket for each registry.
-    S3_REGION:
-      label: S3 region
-      help: Region of the bucket, for example ap-southeast-2. Must be a valid region name. Leave empty for
-        us-east-1.
-    S3_ENDPOINT:
-      label: Custom S3 endpoint
-      help: Optional HTTPS endpoint for a self-hosted S3-compatible service. Leave blank for AWS S3.
-    S3_ACCESS_KEY:
-      label: S3 access key ID
-      help: Use credentials scoped to this registry bucket.
-    S3_SECRET_KEY:
-      label: S3 secret access key
-      help: Keep this credential private.
-      type: password
     HTTP_SECRET:
       label: Upload-signing secret
-      help: Generate once and use the same value across all copies and restarts.
+      help: Use Generate and keep the same value across restarts.
       type: password
+      generate: {format: hex, length: 64}
+    REGISTRY_DATA:
+      label: Registry storage
+      help: Stores image layers and manifests. Keep this folder on This host and back it up with the app
+        stopped.
   post_install: Connect your HTTPS reverse proxy to port 5000, then test docker login with the registry username
-    and password, an image push and a pull. Increase Copies after this succeeds.
+    and password, an image push and a pull.
 services:
   distribution:
     image: docker.io/distribution/distribution:latest
@@ -78,13 +63,8 @@ services:
       NEX_REGISTRY_USER: ${REGISTRY_USER:-registry}
       NEX_REGISTRY_PASSWORD: ${REGISTRY_PASSWORD}
       REGISTRY_HTTP_SECRET: ${HTTP_SECRET}
-      REGISTRY_STORAGE: s3
-      REGISTRY_STORAGE_S3_BUCKET: ${S3_BUCKET}
-      REGISTRY_STORAGE_S3_REGION: ${S3_REGION:-us-east-1}
-      REGISTRY_STORAGE_S3_REGIONENDPOINT: "${S3_ENDPOINT:-}"
-      REGISTRY_STORAGE_S3_FORCEPATHSTYLE: 'true'
-      REGISTRY_STORAGE_S3_ACCESSKEY: ${S3_ACCESS_KEY}
-      REGISTRY_STORAGE_S3_SECRETKEY: ${S3_SECRET_KEY}
-      REGISTRY_STORAGE_REDIRECT_DISABLE: 'true'
+      REGISTRY_STORAGE_FILESYSTEM_ROOTDIRECTORY: /var/lib/registry
+    volumes:
+      - ${REGISTRY_DATA}:/var/lib/registry
     deploy:
       replicas: 1

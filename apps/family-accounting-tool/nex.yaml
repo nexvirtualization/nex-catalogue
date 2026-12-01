@@ -2,8 +2,9 @@
 x-nex:
   name: Family Accounting Tool
   summary: Track shared household expenses
-  description: Create a MariaDB database and dedicated account first. Provide a strong signing secret.
-    Complete account setup before sharing the app with other household members.
+  description: Includes its own MariaDB database and creates its tables and the admin account on first
+    start. Sign in as admin with the generated admin password and complete account setup before sharing
+    the app with other household members.
   category: finance
   website: https://github.com/nymanjens/facto
   source: https://github.com/nymanjens/facto
@@ -16,23 +17,17 @@ x-nex:
     service: family-accounting-tool
     scheme: http
     port: 9000
-  works_with:
-  - mariadb
   options:
-    DB_HOST:
-      label: Database host
-      help: Host or Nex application name of the prepared database service. It must be reachable on internal
-        port 3306.
-    DB_USER:
-      label: Database user
-      help: Create a dedicated non-root database user for this application.
-    DB_NAME:
-      label: Database name
-      help: Create a database owned by the configured user first. The default is facto.
     DB_PASSWORD:
       label: Database password
-      help: Password for the dedicated database account.
       type: password
+      generate: {format: alnum, length: 32}
+      help: Use Generate. Password of the bundled MariaDB account. Letters and digits only.
+    ADMIN_PASSWORD:
+      label: Admin password
+      type: password
+      generate: {format: alnum, length: 24}
+      help: Use Generate. Password of the admin account created on first start. Change it later in the app.
     SESSION_SECRET:
       label: Application signing secret
       help: Use Generate to create a unique secret for this installation.
@@ -41,19 +36,46 @@ x-nex:
       label: Web port
       help: The app listens on TCP port 9000 on its default Docker network. Nex does not publish it on host
         addresses.
+    DB_DATA:
+      label: MariaDB data
+      help: Keep this folder on This host and back it up with the app stopped.
 services:
   family-accounting-tool:
     image: nymanjens/facto:latest
     environment:
-      FACTO_DB_HOST: ${DB_HOST}
-      FACTO_DB_USER: ${DB_USER}
-      FACTO_DB_PASSWORD: ${DB_PASSWORD}
-      FACTO_DB_NAME: ${DB_NAME:-facto}
       APPLICATION_SECRET: ${SESSION_SECRET}
-      DATABASE_URL: jdbc:mysql://${DB_HOST}:3306/${DB_NAME:-facto}?user=${DB_USER}&password=${DB_PASSWORD}&disableMariaDbDriver
+      DATABASE_URL: jdbc:mysql://mariadb:3306/facto?user=facto&password=${DB_PASSWORD}&disableMariaDbDriver
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD}
+    # First start only (no table files in the facto database yet): create the tables and the admin user.
     command:
-    - bin/server
+    - bash
+    - -ec
+    - |-
+      until (exec 3<>/dev/tcp/mariadb/3306) 2>/dev/null; do sleep 2; done
+      rm -f RUNNING_PID
+      if ! compgen -G '/nex/db/facto/*.frm' >/dev/null; then
+        until bin/server -DdropAndCreateNewDb &&
+          bin/server -DcreateAdminUser "-Dapp.setup.defaultPassword=$$ADMIN_PASSWORD"; do
+          rm -f RUNNING_PID; sleep 5
+        done
+      fi
+      rm -f RUNNING_PID
+      exec bin/server
+    volumes:
+    - ${DB_DATA}:/nex/db:ro
     ports:
     - ${PORT:-9000}:9000/tcp
+    deploy:
+      replicas: 1
+  # MySQL Connector/J 5.1 in this image predates MariaDB 11 collations; stay on the 10.11 LTS.
+  mariadb:
+    image: docker.io/library/mariadb:10.11
+    environment:
+      MARIADB_DATABASE: facto
+      MARIADB_USER: facto
+      MARIADB_PASSWORD: ${DB_PASSWORD}
+      MARIADB_RANDOM_ROOT_PASSWORD: '1'
+    volumes:
+    - ${DB_DATA}:/var/lib/mysql
     deploy:
       replicas: 1

@@ -2,7 +2,7 @@
 x-nex:
   name: Pterodactyl
   summary: Administer game servers on separately provisioned Wings hosts
-  description: Provide MariaDB and Redis and prepare the panel settings. Deploy Wings separately on
+  description: Includes its own MariaDB database and Redis cache. Deploy Wings separately on
     compatible hosts, then add those nodes in the panel. Keep the administration endpoint protected.
   category: management
   website: https://github.com/pterodactyl/panel
@@ -14,22 +14,16 @@ x-nex:
   web:
     port: 80
   options:
-    DB_HOST:
-      label: Database hostname
-      help: Reachable MariaDB service.
-    DB_DATABASE:
-      label: Database name
-      help: Prepared panel database.
-    DB_USERNAME:
-      label: Database username
-      help: Dedicated user for the panel.
     DB_PASSWORD:
       label: Database password
       type: password
-      help: Password of that database account.
-    REDIS_HOST:
-      label: Redis hostname
-      help: Reachable queue and cache service.
+      generate: {format: alnum, length: 32}
+      help: Use Generate. Password of the bundled MariaDB account. Letters and digits only.
+    REDIS_PASSWORD:
+      label: Cache password
+      type: password
+      generate: {format: alnum, length: 32}
+      help: Use Generate. Password of the bundled Redis cache. Letters and digits only.
     PUBLIC_URL:
       label: Public web address
       help: Full browser-facing URL, including scheme and any port.
@@ -39,6 +33,12 @@ x-nex:
     LOGS:
       label: Panel logs
       help: Keep panel logs in this managed folder between restarts.
+    DB_DATA:
+      label: MariaDB data
+      help: Keep this folder on This host and back it up with the app stopped.
+    REDIS_DATA:
+      label: Redis data
+      help: Keep this folder on This host and back it up with the app stopped.
     PORT:
       label: Web port
       help: The app listens on TCP port 80 on its default Docker network. Nex does not publish it on host
@@ -52,16 +52,41 @@ services:
       SESSION_DRIVER: redis
       QUEUE_DRIVER: redis
       DB_PORT: '3306'
-      DB_HOST: ${DB_HOST}
-      DB_DATABASE: ${DB_DATABASE}
-      DB_USERNAME: ${DB_USERNAME}
+      DB_HOST: mariadb
+      DB_DATABASE: pterodactyl
+      DB_USERNAME: pterodactyl
       DB_PASSWORD: ${DB_PASSWORD}
-      REDIS_HOST: ${REDIS_HOST}
+      REDIS_HOST: redis
+      REDIS_PORT: '6379'
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
       APP_URL: ${PUBLIC_URL}
     volumes:
     - ${VAR}:/app/var
     - ${LOGS}:/app/storage/logs
     ports:
     - ${PORT:-80}:80/tcp
+    deploy:
+      replicas: 1
+  mariadb:
+    image: docker.io/library/mariadb:11.8
+    environment:
+      MARIADB_DATABASE: pterodactyl
+      MARIADB_USER: pterodactyl
+      MARIADB_PASSWORD: ${DB_PASSWORD}
+      MARIADB_RANDOM_ROOT_PASSWORD: '1'
+    volumes:
+    - ${DB_DATA}:/var/lib/mysql
+    deploy:
+      replicas: 1
+  redis:
+    image: docker.io/library/redis:8
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+    command:
+    - sh
+    - -ec
+    - exec docker-entrypoint.sh redis-server --appendonly yes --requirepass "$$REDIS_PASSWORD"
+    volumes:
+    - ${REDIS_DATA}:/data
     deploy:
       replicas: 1

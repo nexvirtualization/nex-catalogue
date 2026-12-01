@@ -2,15 +2,15 @@
 x-nex:
   name: Tube Archivist
   summary: Archive and index videos in a local collection
-  description: Provision the compatible Elasticsearch and Redis versions identified in upstream docs. Sign
-    in on a trusted network and add only content you may archive.
+  description: Includes its own Elasticsearch index and Redis queue. Sign in on a trusted network and add only
+    content you may archive.
   category: media
   website: https://tubearchivist.com/
   source: https://github.com/tubearchivist/tubearchivist
   docs: https://docs.tubearchivist.com/installation/docker-compose/
   primary_service: tube-archivist
-  post_install: Provision the compatible Elasticsearch and Redis versions identified in upstream docs. Sign
-    in on a trusted network and add only content you may archive.
+  post_install: Includes its own Elasticsearch index and Redis queue. Sign in on a trusted network and add only
+    content you may archive.
   license: GPL-3.0
   architectures:
   - amd64
@@ -28,16 +28,16 @@ x-nex:
       label: Password
       help: Use the credential or secret required by the upstream configuration.
       type: password
-    SEARCH_URL:
-      label: Search url
-      help: Enter the deployment value described in the upstream setup guide.
     SEARCH_PASSWORD:
       label: Search password
-      help: Use the credential or secret required by the upstream configuration.
       type: password
-    REDIS_URL:
-      label: Redis url
-      help: Enter the deployment value described in the upstream setup guide.
+      generate: {format: alnum, length: 32}
+      help: Use Generate. Password of the bundled Elasticsearch elastic account. Letters and digits only.
+    REDIS_PASSWORD:
+      label: Queue password
+      type: password
+      generate: {format: alnum, length: 32}
+      help: Use Generate. Password of the bundled Redis queue. Letters and digits only.
     PORT:
       label: HTTP port
       help: The app listens on TCP port 8000 on its default Docker network. Nex does not publish it on host
@@ -48,6 +48,12 @@ x-nex:
     CACHE:
       label: Cache and app state
       help: Managed directory mounted at /cache. Choose storage writable by the application.
+    SEARCH_DATA:
+      label: Elasticsearch data
+      help: Keep this folder on This host, writable by UID 1000, and back it up with the app stopped.
+    REDIS_DATA:
+      label: Redis data
+      help: Keep this folder on This host and back it up with the app stopped.
 services:
   tube-archivist:
     image: docker.io/bbilly1/tubearchivist:latest
@@ -60,8 +66,34 @@ services:
       TA_HOST: ${PUBLIC_HOST}
       TA_USERNAME: ${USER:-admin}
       TA_PASSWORD: ${PASSWORD}
-      ES_URL: ${SEARCH_URL}
+      ES_URL: http://elasticsearch:9200
       ELASTIC_PASSWORD: ${SEARCH_PASSWORD}
-      REDIS_CON: ${REDIS_URL}
+      REDIS_CON: redis://:${REDIS_PASSWORD}@redis:6379
+    deploy:
+      replicas: 1
+  elasticsearch:
+    image: docker.elastic.co/elasticsearch/elasticsearch:9.5.5
+    environment:
+      ELASTIC_PASSWORD: ${SEARCH_PASSWORD}
+      ES_JAVA_OPTS: -Xms1g -Xmx1g
+      discovery.type: single-node
+      node.store.allow_mmap: 'false'
+      xpack.security.enabled: 'true'
+      xpack.security.http.ssl.enabled: 'false'
+      path.repo: /usr/share/elasticsearch/data/snapshot
+    volumes:
+    - ${SEARCH_DATA}:/usr/share/elasticsearch/data
+    deploy:
+      replicas: 1
+  redis:
+    image: docker.io/library/redis:8
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+    command:
+    - sh
+    - -ec
+    - exec docker-entrypoint.sh redis-server --appendonly yes --requirepass "$$REDIS_PASSWORD"
+    volumes:
+    - ${REDIS_DATA}:/data
     deploy:
       replicas: 1

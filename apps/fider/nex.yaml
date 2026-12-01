@@ -2,15 +2,14 @@
 x-nex:
   name: Fider
   summary: Collect and prioritize feedback
-  description: Provision PostgreSQL and configure SMTP for sign-in and notifications. Finish the first site
-    setup in the browser.
+  description: Includes its own PostgreSQL database. Configure SMTP for sign-in and notifications. Finish
+    the first site setup in the browser.
   category: productivity
   website: https://fider.io
   source: https://github.com/getfider/fider
   docs: https://getfider.com/docs/hosting-instance
   primary_service: fider
-  post_install: Provision PostgreSQL and configure SMTP for sign-in and notifications. Finish the first site
-    setup in the browser.
+  post_install: Configure SMTP for sign-in and notifications. Finish the first site setup in the browser.
   license: AGPL-3.0
   architectures:
   - amd64
@@ -21,10 +20,11 @@ x-nex:
     PUBLIC_URL:
       label: Public url
       help: Full browser-facing URL, including scheme and any nonstandard port.
-    DATABASE_URL:
-      label: Database url
-      help: Connection URL for the database. Percent-encode special characters in credentials.
+    DB_PASSWORD:
+      label: Database password
       type: password
+      generate: {format: alnum, length: 32}
+      help: Use Generate. Password of the bundled PostgreSQL account. Letters and digits only.
     JWT_SECRET:
       label: Jwt secret
       help: Use the credential or secret required by the upstream configuration.
@@ -45,6 +45,9 @@ x-nex:
       label: Smtp password
       help: Use the credential or secret required by the upstream configuration.
       type: password
+    DB_DATA:
+      label: PostgreSQL data
+      help: Keep this folder on This host and back it up with the app stopped.
     PORT:
       label: HTTP port
       help: The app listens on TCP port 3000 on its default Docker network. Nex does not publish it on host
@@ -56,7 +59,7 @@ services:
     - ${PORT:-3000}:3000/tcp
     environment:
       BASE_URL: ${PUBLIC_URL}
-      DATABASE_URL: ${DATABASE_URL}
+      DATABASE_URL: postgres://fider:${DB_PASSWORD}@postgres:5432/fider?sslmode=disable
       JWT_SECRET: ${JWT_SECRET}
       EMAIL_NOREPLY: ${FROM_EMAIL}
       EMAIL_SMTP_HOST: ${SMTP_HOST}
@@ -64,5 +67,15 @@ services:
       EMAIL_SMTP_USERNAME: ${SMTP_USER}
       EMAIL_SMTP_PASSWORD: ${SMTP_PASSWORD}
       EMAIL_SMTP_ENABLE_STARTTLS: 'true'
+    deploy:
+      replicas: 1
+  postgres:
+    image: docker.io/library/postgres:18
+    environment:
+      POSTGRES_DB: fider
+      POSTGRES_USER: fider
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+    volumes:
+    - ${DB_DATA}:/var/lib/postgresql
     deploy:
       replicas: 1

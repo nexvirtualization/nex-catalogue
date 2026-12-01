@@ -2,13 +2,25 @@
 x-nex:
   name: Friendica
   summary: Social Communication Server
-  description: Social Communication Server.
+  description: Social Communication Server. Includes its own MariaDB database and installs itself on first
+    start.
   category: communication
   source: https://github.com/friendica/friendica
   website: https://friendi.ca/
   docs: https://github.com/friendica/docker#base-version---apache
   primary_service: friendica
   options:
+    PUBLIC_URL:
+      label: Public address
+      help: Full browser-facing address, for example https://social.example.com.
+    ADMIN_EMAIL:
+      label: Administrator email
+      help: Register an account with this address after installation to become the administrator.
+    DB_PASSWORD:
+      label: Database password
+      type: password
+      generate: {format: alnum, length: 32}
+      help: Use Generate. Password of the bundled MariaDB account. Letters and digits only.
     DATA:
       label: Data folder
       help: Choose the Nex-managed folder mounted at /var/www/html.
@@ -16,8 +28,11 @@ x-nex:
       label: Port 80/tcp
       help: The app listens on TCP port 80 on its default Docker network. Nex does not publish it on host
         addresses.
-  post_install: Provision a MySQL or MariaDB database and keep the site on a trusted network during installation.
-    Complete the web installer, then register the administrator address selected during setup.
+    DB_DATA:
+      label: MariaDB data
+      help: Keep this folder on This host and back it up with the app stopped.
+  post_install: Keep the site on a trusted network until the first account exists. Register the administrator
+    email address chosen at install to become the administrator.
   web:
     port: 80
 services:
@@ -25,7 +40,26 @@ services:
     image: docker.io/library/friendica:latest
     deploy:
       replicas: 1
+    environment:
+      MYSQL_HOST: mariadb
+      MYSQL_PORT: '3306'
+      MYSQL_DATABASE: friendica
+      MYSQL_USER: friendica
+      MYSQL_PASSWORD: ${DB_PASSWORD}
+      FRIENDICA_URL: ${PUBLIC_URL}
+      FRIENDICA_ADMIN_MAIL: ${ADMIN_EMAIL}
     volumes:
     - ${DATA}:/var/www/html
     ports:
     - ${PORT:-80}:80/tcp
+  mariadb:
+    image: docker.io/library/mariadb:11.8
+    environment:
+      MARIADB_DATABASE: friendica
+      MARIADB_USER: friendica
+      MARIADB_PASSWORD: ${DB_PASSWORD}
+      MARIADB_RANDOM_ROOT_PASSWORD: '1'
+    volumes:
+    - ${DB_DATA}:/var/lib/mysql
+    deploy:
+      replicas: 1

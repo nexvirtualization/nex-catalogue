@@ -2,32 +2,40 @@
 x-nex:
   name: Coral
   summary: Add comments and moderation to a website
-  description: Prepare MongoDB and Redis, then open the installer and enter your website origin. Keep the
-    dashboard behind HTTPS.
+  description: Includes its own MongoDB database and Redis cache. Open the installer and enter your website
+    origin. Keep the dashboard behind HTTPS.
   category: communication
   website: https://coralproject.net/
   source: https://github.com/coralproject/talk
   docs: https://docs.coralproject.net/operations/
   primary_service: coral
-  post_install: Prepare MongoDB and Redis, then open the installer and enter your website origin. Keep the
-    dashboard behind HTTPS.
+  post_install: Open the installer and enter your website origin. Keep the dashboard behind HTTPS.
   license: Apache-2.0
   architectures:
   - amd64
   web:
     port: 3000
   options:
-    MONGODB_URI:
-      label: Mongodb uri
-      help: Use the credential or secret required by the upstream configuration.
+    DB_PASSWORD:
+      label: Database password
       type: password
-    REDIS_URL:
-      label: Redis url
-      help: Enter the deployment value described in the upstream setup guide.
+      generate: {format: alnum, length: 32}
+      help: Use Generate. Password of the bundled MongoDB account. Letters and digits only.
+    REDIS_PASSWORD:
+      label: Redis password
+      type: password
+      generate: {format: alnum, length: 32}
+      help: Use Generate. Password of the bundled Redis server. Letters and digits only.
     SIGNING_SECRET:
       label: Signing secret
       help: Use the credential or secret required by the upstream configuration.
       type: password
+    DB_DATA:
+      label: MongoDB data
+      help: Keep this folder on This host and back it up with the app stopped.
+    REDIS_DATA:
+      label: Redis data
+      help: Keep this folder on This host and back it up with the app stopped.
     PORT:
       label: HTTP port
       help: The app listens on TCP port 3000 on its default Docker network. Nex does not publish it on host
@@ -38,10 +46,31 @@ services:
     ports:
     - ${PORT:-3000}:3000/tcp
     environment:
-      MONGODB_URI: ${MONGODB_URI}
-      REDIS_URI: ${REDIS_URL}
+      MONGODB_URI: mongodb://coral:${DB_PASSWORD}@mongo:27017/coral?authSource=admin
+      REDIS_URI: redis://:${REDIS_PASSWORD}@redis:6379
       SIGNING_SECRET: ${SIGNING_SECRET}
       NODE_ENV: production
       PORT: '3000'
+    deploy:
+      replicas: 1
+  mongo:
+    image: docker.io/library/mongo:8
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: coral
+      MONGO_INITDB_ROOT_PASSWORD: ${DB_PASSWORD}
+    volumes:
+    - ${DB_DATA}:/data/db
+    deploy:
+      replicas: 1
+  redis:
+    image: docker.io/library/redis:8
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+    command:
+    - sh
+    - -ec
+    - exec docker-entrypoint.sh redis-server --appendonly yes --requirepass "$$REDIS_PASSWORD"
+    volumes:
+    - ${REDIS_DATA}:/data
     deploy:
       replicas: 1

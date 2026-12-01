@@ -3,9 +3,8 @@ x-nex:
   name: Invidious
   summary: Browse videos through the Invidious web interface
   description: >-
-    Invidious needs an empty, reachable PostgreSQL database; it creates its own tables on first start.
-    Enter the database URL and a generated secret in the install form and the app starts with a built-in
-    configuration, so no config file is needed. Video playback also needs an Invidious Companion: enter its
+    Includes its own PostgreSQL database; Invidious creates its tables on first start. Generate the secrets
+    in the install form and the app starts with a built-in configuration, so no config file is needed. Video playback also needs an Invidious Companion: enter its
     internal address and 16-character key to enable it. Expose the browser endpoint through an HTTPS
     reverse proxy and set the public domain.
   category: media
@@ -27,10 +26,11 @@ x-nex:
       label: HTTP port
       help: The app listens on TCP port 3000 on its default Docker network. Nex does not publish it on host
         addresses.
-    DATABASE_URL:
-      label: PostgreSQL connection URL
+    DB_PASSWORD:
+      label: Database password
       type: password
-      help: Full URL of an empty PostgreSQL database, such as postgres://user:password@host:5432/invidious.
+      generate: {format: alnum, length: 32}
+      help: Use Generate. Password of the bundled PostgreSQL account. Letters and digits only.
     HMAC_KEY:
       label: Signing key
       type: password
@@ -49,6 +49,9 @@ x-nex:
       help: Exactly 16 letters and digits, identical to the key configured in the Companion. Generate makes
         16. If Generate gives only 24 characters (older Nex), paste the output of openssl rand -hex 8 instead.
         Required with a Companion address.
+    DB_DATA:
+      label: PostgreSQL data
+      help: Keep this folder on This host and back it up with the app stopped.
 services:
   invidious:
     image: quay.io/invidious/invidious:latest
@@ -74,12 +77,22 @@ services:
       export INVIDIOUS_CONFIG="$$cfg"
       exec /sbin/tini -- /invidious/invidious
     environment:
-      DATABASE_URL: ${DATABASE_URL}
+      DATABASE_URL: postgres://invidious:${DB_PASSWORD}@postgres:5432/invidious
       HMAC_KEY: ${HMAC_KEY}
       PUBLIC_DOMAIN: ${PUBLIC_DOMAIN:-}
       COMPANION_URL: ${COMPANION_URL:-}
       COMPANION_KEY: ${COMPANION_KEY:-}
     ports:
     - ${PORT:-3000}:3000/tcp
+    deploy:
+      replicas: 1
+  postgres:
+    image: docker.io/library/postgres:18
+    environment:
+      POSTGRES_DB: invidious
+      POSTGRES_USER: invidious
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+    volumes:
+    - ${DB_DATA}:/var/lib/postgresql
     deploy:
       replicas: 1

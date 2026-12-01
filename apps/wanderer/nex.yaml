@@ -89,7 +89,7 @@ services:
         condition: any
         delay: 3s
   search:
-    image: docker.io/getmeili/meilisearch:latest
+    image: docker.io/getmeili/meilisearch:v1
     environment:
       MEILI_MASTER_KEY: ${MEILI_KEY}
       MEILI_ENV: production

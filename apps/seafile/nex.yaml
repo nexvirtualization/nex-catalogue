@@ -76,7 +76,7 @@ services:
     deploy:
       replicas: 1
   db:
-    image: docker.io/library/mariadb:latest
+    image: docker.io/library/mariadb:11.8
     environment:
       MARIADB_ROOT_PASSWORD: ${DB_ROOT_PASSWORD}
       MARIADB_AUTO_UPGRADE: '1'
@@ -85,6 +85,6 @@ services:
     deploy:
       replicas: 1
   redis:
-    image: docker.io/library/redis:latest
+    image: docker.io/library/redis:8
     deploy:
       replicas: 1

@@ -2,15 +2,16 @@
 x-nex:
   name: Pretix
   summary: Manage event registration and ticketing
-  description: Provision PostgreSQL and Redis, prepare pretix.cfg in Configuration, and follow the upstream
-    first-run administrator setup. Use HTTPS at the client-facing endpoint.
+  description: Includes its own PostgreSQL database and Redis cache and queue. Optionally add a pretix.cfg
+    in Configuration for mail and other settings, and follow the upstream first-run administrator setup. Use
+    HTTPS at the client-facing endpoint.
   category: productivity
   website: https://pretix.eu/
   source: https://github.com/pretix/pretix
   docs: https://docs.pretix.eu/self-hosting/installation/docker_smallscale.html
   primary_service: pretix
-  post_install: Provision PostgreSQL and Redis, prepare pretix.cfg in Configuration, and follow the upstream
-    first-run administrator setup. Use HTTPS at the client-facing endpoint.
+  post_install: Optionally add a pretix.cfg in Configuration for mail and other settings, and follow the
+    upstream first-run administrator setup. Use HTTPS at the client-facing endpoint.
   license: AGPL-3.0
   architectures:
   - amd64
@@ -22,21 +23,48 @@ x-nex:
       help: Full address people use to open Pretix, such as https://tickets.example.com. Pretix answers
         only requests addressed to this host name and rejects others as a bad request. Put an HTTPS
         reverse proxy in front for internet access.
+    DB_PASSWORD:
+      label: Database password
+      type: password
+      generate: {format: alnum, length: 32}
+      help: Use Generate. Password of the bundled PostgreSQL account. Letters and digits only.
+    REDIS_PASSWORD:
+      label: Redis password
+      type: password
+      generate: {format: alnum, length: 32}
+      help: Use Generate. Password of the bundled Redis cache and queue. Letters and digits only.
     PORT:
       label: HTTP port
       help: The app listens on TCP port 80 on its default Docker network. Nex does not publish it on host
         addresses.
     CONFIG:
-      label: Prepared Pretix configuration
-      help: Managed directory mounted at /etc/pretix. Choose storage readable by the application.
+      label: Pretix configuration
+      help: Managed directory mounted at /etc/pretix. An optional pretix.cfg here can set mail and other
+        options; database and Redis settings are supplied by the package.
     DATA:
       label: Pretix files
       help: Managed directory mounted at /data. Choose storage writable by the application.
+    DB_DATA:
+      label: PostgreSQL data
+      help: Keep this folder on This host and back it up with the app stopped.
+    REDIS_DATA:
+      label: Redis data
+      help: Keep this folder on This host and back it up with the app stopped.
 services:
   pretix:
     image: docker.io/pretix/standalone:stable
     environment:
       PRETIX_PRETIX_URL: ${PUBLIC_URL}
+      PRETIX_DATABASE_BACKEND: postgresql
+      PRETIX_DATABASE_HOST: postgres
+      PRETIX_DATABASE_PORT: '5432'
+      PRETIX_DATABASE_NAME: pretix
+      PRETIX_DATABASE_USER: pretix
+      PRETIX_DATABASE_PASSWORD: ${DB_PASSWORD}
+      PRETIX_REDIS_LOCATION: redis://:${REDIS_PASSWORD}@redis:6379/0
+      PRETIX_REDIS_SESSIONS: 'true'
+      PRETIX_CELERY_BROKER: redis://:${REDIS_PASSWORD}@redis:6379/1
+      PRETIX_CELERY_BACKEND: redis://:${REDIS_PASSWORD}@redis:6379/2
     # The image starts supervisord through sudo, which Nex refuses (no-new-privileges). Start it as root
     # here instead: it runs nginx, and migrations and the Pretix workers run as the image user.
     user: 0:0
@@ -48,6 +76,7 @@ services:
       export DJANGO_SETTINGS_MODULE=production_settings DATA_DIR=/data/ HOME=/pretix
       mkdir -p /data/logs /data/media
       chown -R 15371:15371 /data
+      until python3 -c 'import socket; socket.create_connection(("postgres", 5432), 2); socket.create_connection(("redis", 6379), 2)' 2>/dev/null; do sleep 1; done
       setpriv --reuid=15371 --regid=15371 --init-groups python3 -m pretix migrate --noinput
       AUTOMIGRATE=skip exec /usr/bin/supervisord -n -c /etc/supervisord.all.conf
     ports:
@@ -55,5 +84,27 @@ services:
     volumes:
     - ${CONFIG}:/etc/pretix:ro
     - ${DATA}:/data
+    deploy:
+      replicas: 1
+  postgres:
+    image: docker.io/library/postgres:18
+    environment:
+      POSTGRES_DB: pretix
+      POSTGRES_USER: pretix
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+    volumes:
+    - ${DB_DATA}:/var/lib/postgresql
+    deploy:
+      replicas: 1
+  redis:
+    image: docker.io/library/redis:8
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+    command:
+    - sh
+    - -ec
+    - exec docker-entrypoint.sh redis-server --appendonly yes --requirepass "$$REDIS_PASSWORD"
+    volumes:
+    - ${REDIS_DATA}:/data
     deploy:
       replicas: 1

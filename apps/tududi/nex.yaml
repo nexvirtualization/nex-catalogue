@@ -2,7 +2,7 @@
 x-nex:
   name: tududi
   summary: Organize tasks, projects and notes in one workspace
-  description: Provision a PostgreSQL database before installing. The initial account uses the credentials
+  description: Includes its own PostgreSQL database. The initial account uses the credentials
     in Nex Settings. Set the public URL before configuring email links or the reverse proxy.
   category: productivity
   website: https://tududi.com/
@@ -17,14 +17,12 @@ x-nex:
     service: tududi
     scheme: http
     port: 3002
-  works_with:
-  - postgresql
   options:
-    DATABASE_URL:
-      label: Database connection string
-      help: Create the database and its dedicated user first. Supply a complete PostgreSQL URI with a
-        percent-encoded password. Nex applications can use the database app connection name and port 5432.
+    DB_PASSWORD:
+      label: Database password
       type: password
+      generate: {format: alnum, length: 32}
+      help: Use Generate. Password of the bundled PostgreSQL account. Letters and digits only.
     ADMIN_EMAIL:
       label: Initial administrator email
       help: Email address for initial application sign-in.
@@ -39,6 +37,9 @@ x-nex:
       label: Session signing secret
       help: Use Generate to create a unique secret for this installation.
       type: password
+    DB_DATA:
+      label: PostgreSQL data
+      help: Keep this folder on This host and back it up with the app stopped.
     PORT:
       label: Web port
       help: The app listens on TCP port 3002 on its default Docker network. Nex does not publish it on host
@@ -55,7 +56,7 @@ services:
   tududi:
     image: chrisvel/tududi:latest
     environment:
-      DATABASE_URL: ${DATABASE_URL}
+      DATABASE_URL: postgres://tududi:${DB_PASSWORD}@postgres:5432/tududi
       TUDUDI_USER_EMAIL: ${ADMIN_EMAIL}
       TUDUDI_USER_PASSWORD: ${ADMIN_PASSWORD}
       TUDUDI_SESSION_SECRET: ${SESSION_SECRET}
@@ -66,5 +67,15 @@ services:
     volumes:
     - ${DATA}:/app/uploads
     - ${BACKUPS}:/app/backups
+    deploy:
+      replicas: 1
+  postgres:
+    image: docker.io/library/postgres:18
+    environment:
+      POSTGRES_DB: tududi
+      POSTGRES_USER: tududi
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+    volumes:
+    - ${DB_DATA}:/var/lib/postgresql
     deploy:
       replicas: 1

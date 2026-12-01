@@ -2,16 +2,15 @@
 x-nex:
   name: Authentik
   summary: Manage sign-in, identity providers, and application access
-  description: Provision PostgreSQL with a dedicated database and user. The server and its background
-    worker run in one container. Set up the initial akadmin password using the trusted HTTPS URL. Install
+  description: Includes its own PostgreSQL database. The server and its background worker run in one
+    container. Set up the initial akadmin password using the trusted HTTPS URL. Install
     any external outposts separately.
   category: security
   website: https://goauthentik.io/
   source: https://github.com/goauthentik/authentik
   docs: https://docs.goauthentik.io/install-config/install/docker-compose
   primary_service: authentik
-  post_install: Provision PostgreSQL with a dedicated database and user. The server and its background
-    worker run in one container. Set up the initial akadmin password using the trusted HTTPS URL. Install
+  post_install: Set up the initial akadmin password using the trusted HTTPS URL. Install
     any external outposts separately.
   license: MIT
   architectures:
@@ -20,22 +19,11 @@ x-nex:
   web:
     port: 9000
   options:
-    DB_HOST:
-      label: Database host
-      help: Hostname or Nex connection name of the PostgreSQL service.
-    DB_PORT:
-      label: Database port
-      help: PostgreSQL port. Leave empty for 5432.
-    DB_NAME:
-      label: Database name
-      help: Database owned by the Authentik user. Leave empty for authentik.
-    DB_USER:
-      label: Database user
-      help: Dedicated PostgreSQL user for Authentik.
     DB_PASSWORD:
       label: Database password
-      help: Password of that PostgreSQL user.
       type: password
+      generate: {format: alnum, length: 32}
+      help: Use Generate. Password of the bundled PostgreSQL account. Letters and digits only.
     SIGNING_SECRET:
       label: Signing secret
       help: Use Generate and keep it unchanged; it signs sessions and tokens.
@@ -47,6 +35,9 @@ x-nex:
     DATA:
       label: Uploaded files and identity assets
       help: Managed directory mounted at /data. Choose storage writable by the application.
+    DB_DATA:
+      label: PostgreSQL data
+      help: Keep this folder on This host and back it up with the app stopped.
 services:
   authentik:
     image: ghcr.io/goauthentik/server:2026.8.5
@@ -55,10 +46,10 @@ services:
     volumes:
     - ${DATA}:/data
     environment:
-      AUTHENTIK_POSTGRESQL__HOST: ${DB_HOST}
-      AUTHENTIK_POSTGRESQL__PORT: ${DB_PORT:-5432}
-      AUTHENTIK_POSTGRESQL__NAME: ${DB_NAME:-authentik}
-      AUTHENTIK_POSTGRESQL__USER: ${DB_USER}
+      AUTHENTIK_POSTGRESQL__HOST: postgres
+      AUTHENTIK_POSTGRESQL__PORT: '5432'
+      AUTHENTIK_POSTGRESQL__NAME: authentik
+      AUTHENTIK_POSTGRESQL__USER: authentik
       AUTHENTIK_POSTGRESQL__PASSWORD: ${DB_PASSWORD}
       AUTHENTIK_SECRET_KEY: ${SIGNING_SECRET}
     # The worker must reach the database the way the server does, and only this service joins the
@@ -87,5 +78,15 @@ services:
       timeout: 30s
       retries: 3
       start_period: 10m
+    deploy:
+      replicas: 1
+  postgres:
+    image: docker.io/library/postgres:18
+    environment:
+      POSTGRES_DB: authentik
+      POSTGRES_USER: authentik
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+    volumes:
+    - ${DB_DATA}:/var/lib/postgresql
     deploy:
       replicas: 1

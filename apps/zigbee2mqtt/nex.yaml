@@ -2,9 +2,10 @@
 x-nex:
   name: Zigbee2MQTT
   summary: Connect a network Zigbee coordinator to MQTT
-  description: Prepare a supported TCP Ethernet Zigbee coordinator and an MQTT broker reachable from Nex.
-    Set the coordinator address and protocol in Settings, then finish onboarding in the web interface.
-    Keep the front end private.
+  description: Includes its own Mosquitto MQTT broker with password authentication. Prepare a supported
+    TCP Ethernet Zigbee coordinator, set its address and protocol in Settings, then finish onboarding in
+    the web interface. Other MQTT clients such as Home Assistant can sign in to the broker as zigbee2mqtt
+    with the MQTT password. Keep the front end private.
   category: home-automation
   website: https://www.zigbee2mqtt.io/
   source: https://github.com/Koenkk/zigbee2mqtt
@@ -27,37 +28,73 @@ x-nex:
     ADAPTER_TYPE:
       label: Adapter Type
       help: Coordinator protocol such as zstack or ember.
-    MQTT_URL:
-      label: Mqtt Url
-      help: MQTT broker URL including protocol and internal port.
-    MQTT_USER:
-      label: Mqtt User
-      help: Dedicated MQTT account name.
     MQTT_PASSWORD:
       label: MQTT password
-      help: Password for the broker user.
       type: password
+      generate: {format: alnum, length: 32}
+      help: Use Generate. Password of the zigbee2mqtt account on the bundled Mosquitto broker. Letters and
+        digits only.
     PORT:
       label: Web port
       help: The app listens on TCP port 8080 on its default Docker network. Nex does not publish it on host
         addresses.
+    MQTT_PORT:
+      label: MQTT port
+      help: The bundled broker listens on TCP port 1883 on its default Docker network. Nex does not publish
+        it on host addresses.
     DATA:
       label: Zigbee coordinator state
       help: Select This host. Stores configuration, device state and network keys. Include this folder
         in a stopped Nex backup.
+    MQTT_DATA:
+      label: MQTT broker data
+      help: Keep this folder on This host. Stores retained MQTT messages.
 services:
   zigbee2mqtt:
     image: koenkk/zigbee2mqtt:latest
     environment:
       ZIGBEE2MQTT_CONFIG_SERIAL_PORT: ${ADAPTER_ADDRESS}
       ZIGBEE2MQTT_CONFIG_SERIAL_ADAPTER: ${ADAPTER_TYPE:-zstack}
-      ZIGBEE2MQTT_CONFIG_MQTT_SERVER: ${MQTT_URL}
-      ZIGBEE2MQTT_CONFIG_MQTT_USER: ${MQTT_USER}
+      ZIGBEE2MQTT_CONFIG_MQTT_SERVER: mqtt://mosquitto:1883
+      ZIGBEE2MQTT_CONFIG_MQTT_USER: zigbee2mqtt
       ZIGBEE2MQTT_CONFIG_MQTT_PASSWORD: ${MQTT_PASSWORD}
       ZIGBEE2MQTT_CONFIG_FRONTEND_ENABLED: 'true'
+    entrypoint:
+    - /bin/sh
+    - -ec
+    - |-
+      until nc -z mosquitto 1883; do echo 'Waiting for Mosquitto'; sleep 2; done
+      exec docker-entrypoint.sh /sbin/tini -- node index.js
     ports:
     - ${PORT:-8080}:8080/tcp
     volumes:
     - ${DATA}:/app/data
+    deploy:
+      replicas: 1
+  mosquitto:
+    image: docker.io/library/eclipse-mosquitto:latest
+    environment:
+      MQTT_PASSWORD: ${MQTT_PASSWORD}
+    entrypoint:
+    - /bin/sh
+    - -ec
+    - |-
+      cat > /mosquitto/config/mosquitto.conf <<'EOF'
+      listener 1883
+      allow_anonymous false
+      password_file /mosquitto/config/passwd
+      persistence true
+      persistence_location /mosquitto/data/
+      log_dest stdout
+      EOF
+      rm -f /mosquitto/config/passwd
+      mosquitto_passwd -c -b /mosquitto/config/passwd zigbee2mqtt "$$MQTT_PASSWORD"
+      chown mosquitto:mosquitto /mosquitto/config/passwd
+      chmod 0700 /mosquitto/config/passwd
+      exec /docker-entrypoint.sh /usr/sbin/mosquitto -c /mosquitto/config/mosquitto.conf
+    ports:
+    - ${MQTT_PORT:-1883}:1883/tcp
+    volumes:
+    - ${MQTT_DATA}:/mosquitto/data
     deploy:
       replicas: 1

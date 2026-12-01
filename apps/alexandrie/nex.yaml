@@ -2,8 +2,9 @@
 x-nex:
   name: Alexandrie
   summary: Write and organize private notes through a connected workspace
-  description: Prepare a MySQL database and S3-compatible bucket. Set your reachable frontend, backend
-    and object URLs. Use TLS and configure origin policy before exposing the instance.
+  description: Includes its own MySQL database and Garage object storage. One HTTP endpoint serves the
+    workspace, its API under /api and attachments under /alexandrie/, so your reverse proxy must pass the
+    original Host header. Use TLS before exposing the instance.
   category: productivity
   website: https://github.com/Smaug6739/Alexandrie
   source: https://github.com/Smaug6739/Alexandrie
@@ -15,84 +16,214 @@ x-nex:
     port: 8200
   options:
     FRONTEND_URL:
-      label: Public frontend URL
-      help: Full browser-facing HTTPS URL for the workspace.
-    BACKEND_URL:
-      label: Public API URL
-      help: Full browser-facing HTTPS URL for the backend.
-    S3_URL:
-      label: Public object-store URL
-      help: Browser-reachable endpoint for attachments.
-    API_PORT:
-      label: Backend API port
-      help: The app listens on TCP port 8201 on its default Docker network. Nex does not publish it on host
-        addresses.
+      label: Public URL
+      help: Full browser-facing HTTPS URL with any nonstandard port, without a path, for example
+        https://notes.example.com.
     JWT_SECRET:
       label: JWT signing secret
       type: password
-      help: Use Nex Generate and retain the key for restore.
-    DB_HOST:
-      label: MySQL hostname
-      help: Reachable MySQL service.
-    DB_NAME:
-      label: Database name
-      help: Prepared notes database.
-    DB_USER:
-      label: Database username
-      help: Dedicated database user.
+      generate: {format: alnum, length: 64}
+      help: Use Generate and retain the key for restore.
     DB_PASSWORD:
       label: Database password
       type: password
-      help: Password for the configured database user.
-    S3_ENDPOINT:
-      label: Internal object-store address
-      help: Reachable endpoint including port, without a scheme.
-    S3_KEY:
-      label: Object-store access key
-      help: Access key ID with access to the alexandrie bucket.
-    S3_SECRET:
-      label: Object-store secret
+      generate: {format: alnum, length: 32}
+      help: Use Generate. Password of the bundled MySQL account. Letters and digits only.
+    DB_DATA:
+      label: MySQL data
+      help: Keep this folder on This host and back it up with the app stopped.
+    S3_KEY_ID:
+      label: Storage access key ID
+      help: Use Generate. The bundled Garage store imports this key on first start.
       type: password
-      help: Secret for the selected object-store access key.
+      generate: {format: hex, length: 24, prefix: GK}
+    S3_KEY_SECRET:
+      label: Storage secret key
+      help: Use Generate. Secret for the bundled Garage access key.
+      type: password
+      generate: {format: hex, length: 64}
+    S3_DATA:
+      label: Attachment storage
+      help: Holds the bundled Garage configuration, metadata and attachments. Keep this folder on This host
+        and back it up with MySQL data, with the app stopped.
     PORT:
       label: Web port
       help: The app listens on TCP port 8200 on its default Docker network. Nex does not publish it on host
         addresses.
 services:
+  # Front door: /api goes to the backend, /alexandrie/ attachments are read anonymously from Garage's web
+  # endpoint, signed backup downloads under /alexandrie-backups/ go to Garage's S3 API with the browser's
+  # Host header intact, and everything else goes to the frontend.
   alexandrie:
-    image: ghcr.io/smaug6739/alexandrie-frontend:latest
-    environment:
-      PORT: '8200'
-      NUXT_PUBLIC_BASE_API: ${BACKEND_URL}
-      NUXT_PUBLIC_BASE_CDN: ${S3_URL}
-      NUXT_PUBLIC_BASE_URL: ${FRONTEND_URL}
-      NUXT_PUBLIC_CDN_ENDPOINT: /alexandrie/
-      FRONTEND_URL: ${FRONTEND_URL}
-      BACKEND_URL: ${BACKEND_URL}
-      S3_URL: ${S3_URL}
+    image: docker.io/library/caddy:latest
+    entrypoint: [/bin/sh, -ec]
+    command:
+    - |
+      caddy run --config - --adapter caddyfile <<'CADDYFILE'
+      {
+        auto_https off
+        admin off
+        servers {
+          trusted_proxies static private_ranges
+        }
+      }
+      :8200 {
+        @api path /api /api/*
+        handle @api {
+          reverse_proxy backend:8201
+        }
+        handle_path /alexandrie/* {
+          reverse_proxy garage:3902 {
+            header_up Host alexandrie
+          }
+        }
+        @backups path /alexandrie-backups/*
+        handle @backups {
+          reverse_proxy garage:3900
+        }
+        handle {
+          reverse_proxy frontend:8200
+        }
+      }
+      CADDYFILE
     ports:
     - ${PORT:-8200}:8200/tcp
     deploy:
       replicas: 1
+  frontend:
+    image: ghcr.io/smaug6739/alexandrie-frontend:latest
+    environment:
+      PORT: '8200'
+      NUXT_PUBLIC_BASE_API: ${FRONTEND_URL}
+      NUXT_PUBLIC_BASE_CDN: ${FRONTEND_URL}
+      NUXT_PUBLIC_BASE_URL: ${FRONTEND_URL}
+      NUXT_PUBLIC_CDN_ENDPOINT: /alexandrie/
+    deploy:
+      replicas: 1
   backend:
     image: ghcr.io/smaug6739/alexandrie-backend:latest
-    ports:
-    - ${API_PORT:-8201}:8201/tcp
     environment:
       BACKEND_PORT: '8201'
       GIN_MODE: release
       JWT_SECRET: ${JWT_SECRET}
       FRONTEND_URL: ${FRONTEND_URL}
-      DATABASE_HOST: ${DB_HOST}
+      DATABASE_HOST: mysql
       DATABASE_PORT: '3306'
-      DATABASE_NAME: ${DB_NAME}
-      DATABASE_USER: ${DB_USER}
+      DATABASE_NAME: alexandrie
+      DATABASE_USER: alexandrie
       DATABASE_PASSWORD: ${DB_PASSWORD}
-      MINIO_ENDPOINT: ${S3_ENDPOINT}
-      MINIO_PUBLIC_URL: ${S3_URL}
-      MINIO_SECURE: 'true'
-      MINIO_ACCESSKEY: ${S3_KEY}
-      MINIO_SECRETKEY: ${S3_SECRET}
+      MINIO_ENDPOINT: garage:3900
+      MINIO_PUBLIC_URL: ${FRONTEND_URL}
+      MINIO_SECURE: 'false'
+      MINIO_ACCESSKEY: ${S3_KEY_ID}
+      MINIO_SECRETKEY: ${S3_KEY_SECRET}
       MINIO_BUCKET: alexandrie
+    deploy:
+      replicas: 1
+  mysql:
+    image: docker.io/library/mysql:8.4
+    environment:
+      MYSQL_DATABASE: alexandrie
+      MYSQL_USER: alexandrie
+      MYSQL_PASSWORD: ${DB_PASSWORD}
+      MYSQL_RANDOM_ROOT_PASSWORD: '1'
+    volumes:
+    - ${DB_DATA}:/var/lib/mysql
+    deploy:
+      replicas: 1
+  garage:
+    image: dxflrs/garage:v2.0.0
+    command:
+    - /garage
+    - -c
+    - /var/lib/garage/garage.toml
+    - server
+    volumes:
+    - ${S3_DATA}:/var/lib/garage
+    deploy:
+      replicas: 1
+  # The Garage image has no shell. This helper writes garage.toml with random cluster and admin secrets on
+  # first start (Garage restarts until it exists), assigns the single-node layout, imports the app's access
+  # key, creates both buckets, grants the key on them and enables anonymous web reads of the attachment
+  # bucket, then idles. Every step is safe to repeat.
+  garage-init:
+    image: docker.io/library/busybox:latest
+    environment:
+      S3_KEY_ID: ${S3_KEY_ID}
+      S3_KEY_SECRET: ${S3_KEY_SECRET}
+      S3_BUCKETS: alexandrie alexandrie-backups
+    command:
+    - /bin/sh
+    - -ec
+    - |
+      cfg=/var/lib/garage/garage.toml
+      if [ ! -s "$$cfg" ]; then
+        hex() { head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n'; }
+        cat > "$$cfg.tmp" <<TOML
+      metadata_dir = "/var/lib/garage/meta"
+      data_dir = "/var/lib/garage/data"
+      db_engine = "lmdb"
+      replication_factor = 1
+      rpc_bind_addr = "127.0.0.1:3901"
+      rpc_public_addr = "127.0.0.1:3901"
+      rpc_secret = "$$(hex)"
+
+      [s3_api]
+      s3_region = "us-east-1"
+      api_bind_addr = "[::]:3900"
+
+      [s3_web]
+      bind_addr = "[::]:3902"
+      root_domain = ".web.garage.internal"
+      index = "index.html"
+
+      [admin]
+      api_bind_addr = "[::]:3903"
+      admin_token = "$$(hex)"
+      metrics_token = "$$(hex)"
+      TOML
+        mv "$$cfg.tmp" "$$cfg"
+      fi
+      token=$$(sed -n 's/^admin_token = "\(.*\)"$$/\1/p' "$$cfg")
+      api() {
+        endpoint=$$1
+        shift
+        wget -q -T 10 -O /tmp/garage.json --header "Authorization: Bearer $$token" \
+          --header 'Content-Type: application/json' "$$@" "http://garage:3903/v2/$$endpoint" &&
+          tr -d ' \n\t' < /tmp/garage.json
+      }
+      first_id() { grep -o '"id":"[0-9a-f]*"' | head -n 1 | cut -d '"' -f 4; }
+      bootstrap() {
+        layout=$$(api GetClusterLayout) || return 1
+        case $$layout in
+        *'"roles":[]'*)
+          node=$$(api GetClusterStatus | first_id)
+          version=$$(printf '%s' "$$layout" | grep -o '"version":[0-9]*' | head -n 1 | cut -d : -f 2)
+          [ -n "$$node" ] && [ -n "$$version" ] || return 1
+          api UpdateClusterLayout --post-data \
+            "{\"roles\":[{\"id\":\"$$node\",\"zone\":\"dc1\",\"capacity\":1000000000000,\"tags\":[]}]}" >/dev/null || return 1
+          api ApplyClusterLayout --post-data "{\"version\":$$((version + 1))}" >/dev/null || return 1
+          ;;
+        esac
+        api "GetKeyInfo?id=$$S3_KEY_ID" >/dev/null 2>&1 || api ImportKey --post-data \
+          "{\"accessKeyId\":\"$$S3_KEY_ID\",\"secretAccessKey\":\"$$S3_KEY_SECRET\",\"name\":\"alexandrie\"}" >/dev/null || return 1
+        for bucket in $$S3_BUCKETS; do
+          info=$$(api "GetBucketInfo?globalAlias=$$bucket" 2>/dev/null ||
+            api CreateBucket --post-data "{\"globalAlias\":\"$$bucket\"}") || return 1
+          id=$$(printf '%s' "$$info" | first_id)
+          [ -n "$$id" ] || return 1
+          api AllowBucketKey --post-data \
+            "{\"bucketId\":\"$$id\",\"accessKeyId\":\"$$S3_KEY_ID\",\"permissions\":{\"read\":true,\"write\":true,\"owner\":true}}" >/dev/null || return 1
+          if [ "$$bucket" = alexandrie ]; then
+            api "UpdateBucket?id=$$id" --post-data \
+              '{"websiteAccess":{"enabled":true,"indexDocument":"index.html"}}' >/dev/null || return 1
+          fi
+        done
+      }
+      until bootstrap; do sleep 5; done
+      echo 'Garage storage is ready.'
+      exec sleep infinity
+    volumes:
+    - ${S3_DATA}:/var/lib/garage
     deploy:
       replicas: 1

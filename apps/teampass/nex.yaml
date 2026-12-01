@@ -2,14 +2,16 @@
 x-nex:
   name: Teampass
   summary: Share team credentials with role-based access
-  description: Before installing, provision a reachable MySQL or MariaDB database and a dedicated non-root
-    account. Use the same database settings in the installer over trusted HTTPS and retain recovery
-    information separately.
+  description: Includes its own MariaDB database and completes the TeamPass installer automatically on first
+    start. Sign in as admin with the Administrator password from these settings, over trusted HTTPS.
+    Retain recovery information separately.
   category: security
   website: https://github.com/nilsteampassnet/TeamPass
   source: https://github.com/nilsteampassnet/TeamPass
   docs: https://github.com/nilsteampassnet/TeamPass/blob/master/docs/DOCKER.md
   primary_service: teampass
+  post_install: Sign in as admin with the Administrator password. The first start runs the installer, which
+    takes a minute or two.
   scalable: false
   license: GPL-3.0
   architectures:
@@ -17,24 +19,43 @@ x-nex:
   web:
     port: 80
   options:
-    DB_HOST:
-      label: Database host
-      help: Hostname or address reachable from Teampass.
-    DB_PORT:
-      label: Database port
-      help: Leave empty for 3306.
-    DB_NAME:
-      label: Database name
-      help: Name of the prepared database. Leave empty for teampass.
-    DB_USER:
-      label: Database user
-      help: Dedicated account for the prepared database. Leave empty for teampass.
+    PUBLIC_URL:
+      label: Public web address
+      help: Full URL browsers will open, including https:// and any non-default port, for example
+        https://teampass.example.com.
+    ADMIN_EMAIL:
+      label: Administrator email
+      help: Email address of the built-in admin account.
+    ADMIN_PASSWORD:
+      label: Administrator password
+      type: password
+      generate: {format: alnum, length: 24}
+      help: Use Generate. Password of the built-in admin account. At least 10 characters with upper and lower
+        case letters and a digit; it must not contain the word admin.
     DB_PASSWORD:
       label: Database password
       type: password
-    DATA:
-      label: Teampass files and configuration
-      help: Keep teampass files and configuration in this managed folder between restarts.
+      generate: {format: alnum, length: 32}
+      help: Use Generate. Password of the bundled MariaDB account. Letters and digits only.
+    CONFIG:
+      label: Teampass configuration
+      help: Keeps settings.php and the CSRF configuration written by the installer. Back up all Teampass
+        folders together with the MariaDB data.
+    SECRETS:
+      label: Teampass master key
+      help: Keeps the encryption master key. Without it stored passwords cannot be decrypted.
+    SALTKEY:
+      label: Teampass key store
+      help: Keeps the key store folder between restarts.
+    FILES:
+      label: Teampass attachments
+      help: Keeps item attachments between restarts.
+    UPLOADS:
+      label: Teampass uploads
+      help: Keeps uploaded import files between restarts.
+    DB_DATA:
+      label: MariaDB data
+      help: Keep this folder on This host and back it up with the app stopped.
     PORT:
       label: Web port
       help: The app listens on TCP port 80 on its default Docker network. Nex does not publish it on host
@@ -43,14 +64,75 @@ services:
   teampass:
     image: ghcr.io/nilsteampassnet/teampass:latest
     environment:
-      DB_HOST: ${DB_HOST}
-      DB_PORT: ${DB_PORT:-3306}
-      DB_NAME: ${DB_NAME:-teampass}
-      DB_USER: ${DB_USER:-teampass}
+      DB_HOST: mariadb
+      DB_PORT: '3306'
+      DB_NAME: teampass
+      DB_USER: teampass
       DB_PASSWORD: ${DB_PASSWORD}
+      DB_PREFIX: teampass_
+      TEAMPASS_URL: ${PUBLIC_URL}
+      TP_ADMIN_EMAIL: ${ADMIN_EMAIL}
+      TP_ADMIN_PASSWORD: ${ADMIN_PASSWORD}
+    # Drives the upstream browser installer over loopback on first start (TeamPass 3.2 has no CLI
+    # installer), alongside the image entrypoint.
+    entrypoint:
+    - /bin/sh
+    - -ec
+    - |-
+      root=/var/www/html
+      install() {
+        jar=/tmp/tp-install.cookies; base=http://127.0.0.1/install
+        rm -f $$jar
+        token=$$(curl -fsS -c $$jar -b $$jar $$base/install.php | sed -n 's/.*name="csrf-token" content="\([^"]*\)".*/\1/p')
+        [ -n "$$token" ] || return 1
+        url=$${TEAMPASS_URL%/}/
+        db="--data-urlencode dbHost=$$DB_HOST --data-urlencode dbName=$$DB_NAME --data-urlencode dbLogin=$$DB_USER --data-urlencode dbPw=$$DB_PASSWORD --data-urlencode dbPort=$$DB_PORT --data-urlencode tablePrefix=$$DB_PREFIX"
+        step() {
+          n=$$1; shift
+          out=$$(curl -sS -b $$jar -c $$jar -H "X-CSRF-Token: $$token" "$$@" $$base/install-steps/run.step$$n.php)
+          case "$$out" in *'"success":true'*) return 0 ;; esac
+          echo "teampass install step $$n failed: $$out" >&2; return 1
+        }
+        step 1 --data-urlencode absolutePath=$$root/public --data-urlencode "urlPath=$$url" || return 1
+        step 3 $$db --data-urlencode teampassAbsolutePath=$$root/public/ --data-urlencode "teampassUrl=$$url" || return 1
+        step 4 $$db --data-urlencode "adminPassword=$$TP_ADMIN_PASSWORD" --data-urlencode "adminEmail=$$TP_ADMIN_EMAIL" \
+          --data-urlencode adminName=Admin --data-urlencode adminLastname=TeamPass || return 1
+        js=$$root/public/install/install-steps/install.js
+        for a in $$(awk '/^function performStep5/{f=1} /^function performStep4/{f=0} f' $$js | sed -n "s/.*action: '\([A-Za-z0-9_]*\)'.*/\1/p"); do
+          step 5 $$db --data-urlencode action=$$a || return 1
+        done
+        for a in $$(awk '/^function performStep6/{f=1} /^function performStep5/{f=0} f' $$js | sed -n "s/.*action: '\([A-Za-z0-9_]*\)'.*/\1/p"); do
+          step 6 $$db --data-urlencode action=$$a || [ "$$a" = cronJob ] || return 1
+        done
+        rm -rf $$root/public/install
+        echo 'teampass installation completed'
+      }
+      if [ ! -e $$root/storage/config/settings.php ]; then
+        ( sleep 10; until install; do sleep 15; [ ! -e $$root/storage/config/settings.php ] || break; done ) &
+      fi
+      exec /docker-entrypoint.sh /usr/bin/supervisord -c /etc/supervisor/supervisord.conf
     volumes:
-    - ${DATA}:/var/www/html
+    - ${CONFIG}:/var/www/html/storage/config
+    - ${SECRETS}:/var/www/html/secrets
+    - ${SALTKEY}:/var/www/html/storage/sk
+    - ${FILES}:/var/www/html/storage/files
+    - ${UPLOADS}:/var/www/html/storage/upload
     ports:
     - ${PORT:-80}:80/tcp
+    deploy:
+      replicas: 1
+  mariadb:
+    image: docker.io/library/mariadb:11.8
+    environment:
+      MARIADB_DATABASE: teampass
+      MARIADB_USER: teampass
+      MARIADB_PASSWORD: ${DB_PASSWORD}
+      MARIADB_RANDOM_ROOT_PASSWORD: '1'
+    command:
+    - --character-set-server=utf8mb4
+    - --collation-server=utf8mb4_unicode_ci
+    - --max_allowed_packet=64M
+    volumes:
+    - ${DB_DATA}:/var/lib/mysql
     deploy:
       replicas: 1

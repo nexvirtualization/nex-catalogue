@@ -1,48 +1,409 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 x-nex:
   name: SigNoz
-  summary: Explore application telemetry from a ClickHouse store
-  description: Provision and migrate the ClickHouse telemetry schema and configure a compatible external
-    SigNoz collector first. Connect observability dashboards through your trusted HTTPS endpoint.
+  summary: Explore application traces, metrics and logs from a ClickHouse store
+  description: Includes its own ClickHouse with ClickHouse Keeper, PostgreSQL metadata store, schema
+    migrator and SigNoz OpenTelemetry collector, as in the upstream single-host deployment. Send OTLP
+    traces, metrics and logs to the collector on port 4317 (gRPC) or 4318 (HTTP). The first start
+    downloads the histogramQuantile ClickHouse function from GitHub.
   category: monitoring
-  website: https://github.com/SigNoz/signoz
+  website: https://signoz.io
   source: https://github.com/SigNoz/signoz
-  docs: https://signoz.io/docs/install/self-host/
+  docs: https://github.com/SigNoz/foundry/tree/main/docs/examples/docker/compose
   primary_service: signoz
+  post_install: Open the web port and create the first admin account; the collector accepts OTLP data only
+    after that account exists. Then point OpenTelemetry SDKs or agents at the OTLP ports.
   scalable: false
   license: MIT
   web:
     port: 8080
   options:
-    SIGNOZ_TELEMETRYSTORE_CLICKHOUSE_DSN:
-      label: ClickHouse connection URL
-      type: password
-      help: 'Address of the ClickHouse server in the form tcp://user:password@host:9000. SigNoz starts as
-        soon as ClickHouse accepts the login; the telemetry schema is created by the SigNoz schema migrator.'
     SIGNOZ_TOKENIZER_JWT_SECRET:
       label: Application signing secret
       type: password
-      help: Use Nex Generate and preserve this secret across upgrades and restores.
-    DATA:
-      label: Dashboard database and local state
-      help: Keep dashboard database and local state in this managed folder between restarts.
+      generate: {format: alnum, length: 48}
+      help: Use Generate and preserve this secret across upgrades and restores.
+    CLICKHOUSE_PASSWORD:
+      label: ClickHouse password
+      type: password
+      generate: {format: alnum, length: 32}
+      help: Use Generate. Password of the bundled ClickHouse default account. Letters and digits only.
+    DB_PASSWORD:
+      label: Database password
+      type: password
+      generate: {format: alnum, length: 32}
+      help: Use Generate. Password of the bundled PostgreSQL account. Letters and digits only.
+    CLICKHOUSE_DATA:
+      label: ClickHouse data
+      help: Keep this folder on This host and back it up with the app stopped.
+    KEEPER_DATA:
+      label: ClickHouse Keeper data
+      help: Keep this folder on This host and back it up with the app stopped.
+    DB_DATA:
+      label: PostgreSQL data
+      help: Keep this folder on This host and back it up with the app stopped.
     PORT:
       label: Web port
       help: The app listens on TCP port 8080 on its default Docker network. Nex does not publish it on host
         addresses.
+    OTLP_GRPC:
+      label: OTLP gRPC ingest
+      help: The collector listens on TCP port 4317 on its default Docker network. Nex does not publish it on
+        host addresses.
+    OTLP_HTTP:
+      label: OTLP HTTP ingest
+      help: The collector listens on TCP port 4318 on its default Docker network. Nex does not publish it on
+        host addresses.
 services:
   signoz:
     image: docker.io/signoz/signoz:latest
     environment:
-      SIGNOZ_SQLSTORE_PROVIDER: sqlite
-      SIGNOZ_SQLSTORE_SQLITE_PATH: /var/lib/signoz/signoz.db
+      SIGNOZ_SQLSTORE_PROVIDER: postgres
+      SIGNOZ_SQLSTORE_POSTGRES_DSN: postgres://signoz:${DB_PASSWORD}@postgres:5432/signoz?sslmode=disable
       SIGNOZ_TELEMETRYSTORE_PROVIDER: clickhouse
+      SIGNOZ_TELEMETRYSTORE_CLICKHOUSE_DSN: tcp://default:${CLICKHOUSE_PASSWORD}@clickhouse:9000
       SIGNOZ_ALERTMANAGER_PROVIDER: signoz
-      SIGNOZ_TELEMETRYSTORE_CLICKHOUSE_DSN: ${SIGNOZ_TELEMETRYSTORE_CLICKHOUSE_DSN}
       SIGNOZ_TOKENIZER_JWT_SECRET: ${SIGNOZ_TOKENIZER_JWT_SECRET}
-    volumes:
-    - ${DATA}:/var/lib/signoz
+    entrypoint:
+    - /bin/sh
+    - -ec
+    - |-
+      until nc -z postgres 5432 && nc -z clickhouse 9000; do sleep 2; done
+      exec ./signoz server
     ports:
     - ${PORT:-8080}:8080/tcp
+    deploy:
+      replicas: 1
+  otel-collector:
+    image: docker.io/signoz/signoz-otel-collector:latest
+    environment:
+      SIGNOZ_OTEL_COLLECTOR_CLICKHOUSE_DSN: tcp://default:${CLICKHOUSE_PASSWORD}@clickhouse:9000
+      SIGNOZ_OTEL_COLLECTOR_TIMEOUT: 10m
+    entrypoint:
+    - /bin/sh
+    - -ec
+    - |-
+      dsn=tcp://default:${CLICKHOUSE_PASSWORD}@clickhouse:9000
+      cat > /var/tmp/opamp.yaml <<'EOF'
+      server_endpoint: ws://signoz:4320/v1/opamp
+      EOF
+      cat > /var/tmp/otel-collector.yaml <<EOF
+      connectors:
+        signozmeter:
+          metrics_flush_interval: 1h
+          dimensions:
+          - name: service.name
+          - name: deployment.environment
+          - name: host.name
+      receivers:
+        otlp:
+          protocols:
+            grpc:
+              endpoint: 0.0.0.0:4317
+            http:
+              endpoint: 0.0.0.0:4318
+      processors:
+        batch:
+          send_batch_size: 50000
+          send_batch_max_size: 55000
+          timeout: 5s
+        batch/meter:
+          send_batch_size: 20000
+          send_batch_max_size: 25000
+          timeout: 5s
+        signozspanmetrics/delta:
+          metrics_exporter: signozclickhousemetrics
+          metrics_flush_interval: 60s
+          latency_histogram_buckets: [100us, 1ms, 2ms, 6ms, 10ms, 50ms, 100ms, 250ms, 500ms, 1000ms, 1400ms, 2000ms, 5s, 10s, 20s, 40s, 60s]
+          dimensions_cache_size: 100000
+          aggregation_temporality: AGGREGATION_TEMPORALITY_DELTA
+          enable_exp_histogram: true
+          dimensions:
+          - name: service.namespace
+            default: default
+          - name: deployment.environment
+            default: default
+          - name: signoz.collector.id
+          - name: service.version
+        signozspanmapper:
+          groups: []
+        signozllmpricing:
+          attrs:
+            model: gen_ai.request.model
+            in: gen_ai.usage.input_tokens
+            out: gen_ai.usage.output_tokens
+            cache_read: gen_ai.usage.cache_read.input_tokens
+            cache_write: gen_ai.usage.cache_creation.input_tokens
+          default_pricing:
+            rules: []
+          output_attrs:
+            in: signoz.gen_ai.usage.input_tokens.cost
+            out: signoz.gen_ai.usage.output_tokens.cost
+            cache_read: signoz.gen_ai.usage.cache_read.input_tokens.cost
+            cache_write: signoz.gen_ai.usage.cache_write.input_tokens.cost
+            total: signoz.gen_ai.usage.tokens.cost
+        signozlogsnormalizer: {}
+        filter/drop_stale:
+          error_mode: ignore
+          logs:
+            log_record:
+            - time_unix_nano != 0 and time < Now() - Duration("360h")
+            - time_unix_nano == 0 and observed_time_unix_nano != 0 and observed_time < Now() - Duration("360h")
+          metrics:
+            datapoint:
+            - time_unix_nano != 0 and time < Now() - Duration("360h")
+          traces:
+            span:
+            - start_time_unix_nano != 0 and start_time < Now() - Duration("360h")
+      exporters:
+        clickhousetraces:
+          datasource: $$dsn/signoz_traces
+          low_cardinal_exception_grouping: false
+          use_new_schema: true
+          timeout: 45s
+          sending_queue:
+            enabled: false
+        signozclickhousemetrics:
+          dsn: $$dsn/signoz_metrics
+          timeout: 45s
+          sending_queue:
+            enabled: false
+        clickhouselogsexporter:
+          dsn: $$dsn/signoz_logs
+          use_new_schema: true
+          timeout: 45s
+          sending_queue:
+            enabled: false
+        signozclickhousemeter:
+          dsn: $$dsn/signoz_meter
+          timeout: 45s
+          sending_queue:
+            enabled: false
+        metadataexporter:
+          enabled: true
+          dsn: $$dsn/signoz_metadata
+          timeout: 45s
+          cache:
+            provider: in_memory
+      extensions:
+        signoz_health_check:
+          endpoint: 0.0.0.0:13133
+      service:
+        telemetry:
+          logs:
+            encoding: json
+        extensions: [signoz_health_check]
+        pipelines:
+          traces:
+            receivers: [otlp]
+            processors: [signozspanmetrics/delta, signozspanmapper, signozllmpricing, filter/drop_stale, batch]
+            exporters: [clickhousetraces, signozmeter, metadataexporter]
+          metrics:
+            receivers: [otlp]
+            processors: [filter/drop_stale, batch]
+            exporters: [signozclickhousemetrics, signozmeter, metadataexporter]
+          logs:
+            receivers: [otlp]
+            processors: [signozlogsnormalizer, filter/drop_stale, batch]
+            exporters: [clickhouselogsexporter, signozmeter, metadataexporter]
+          metrics/meter:
+            receivers: [signozmeter]
+            processors: [batch/meter]
+            exporters: [signozclickhousemeter]
+      EOF
+      # Start only once the schema migrator has applied the synchronous migrations.
+      until /signoz-otel-collector migrate sync check; do sleep 10; done
+      exec /signoz-otel-collector --config=/var/tmp/otel-collector.yaml --manager-config=/var/tmp/opamp.yaml --copy-path=/var/tmp/collector-config.yaml
+    ports:
+    - ${OTLP_GRPC:-4317}:4317/tcp
+    - ${OTLP_HTTP:-4318}:4318/tcp
+    deploy:
+      replicas: 1
+  # Creates or upgrades the telemetry schema in ClickHouse (idempotent), then idles.
+  schema-migrator:
+    image: docker.io/signoz/signoz-otel-collector:latest
+    environment:
+      SIGNOZ_OTEL_COLLECTOR_CLICKHOUSE_DSN: tcp://default:${CLICKHOUSE_PASSWORD}@clickhouse:9000
+      SIGNOZ_OTEL_COLLECTOR_TIMEOUT: 10m
+    entrypoint:
+    - /bin/sh
+    - -c
+    - |-
+      migrate() {
+        /signoz-otel-collector migrate ready &&
+        /signoz-otel-collector migrate bootstrap &&
+        /signoz-otel-collector migrate sync up &&
+        /signoz-otel-collector migrate async up
+      }
+      until migrate; do sleep 10; done
+      exec sleep infinity
+    deploy:
+      replicas: 1
+  clickhouse:
+    image: docker.io/clickhouse/clickhouse-server:25.12.5
+    environment:
+      CLICKHOUSE_SKIP_USER_SETUP: '1'
+      CLICKHOUSE_CONFIG: /etc/clickhouse-server/signoz.yaml
+    entrypoint:
+    - /bin/bash
+    - -ec
+    - |-
+      cat > /etc/clickhouse-server/signoz.yaml <<'EOF'
+      display_name: cluster
+      listen_host: 0.0.0.0
+      http_port: 8123
+      tcp_port: 9000
+      interserver_http_port: 9009
+      path: /var/lib/clickhouse/
+      tmp_path: /var/lib/clickhouse/tmp/
+      user_files_path: /var/lib/clickhouse/user_files/
+      user_scripts_path: /var/lib/clickhouse/user_scripts/
+      format_schema_path: /var/lib/clickhouse/format_schemas/
+      dictionaries_config: '*_dictionary.xml'
+      user_defined_executable_functions_config: '*functions.yaml'
+      logger:
+        console: 1
+        level: information
+        formatting:
+          type: console
+      macros:
+        shard: "00"
+        replica: "00"
+      remote_servers:
+        cluster:
+          shard:
+          - replica:
+            - host: clickhouse
+              port: 9000
+              user: default
+              password: "${CLICKHOUSE_PASSWORD}"
+      zookeeper:
+        node:
+        - host: clickhouse-keeper
+          port: 9181
+      distributed_ddl:
+        path: /clickhouse/task_queue/ddl
+      asynchronous_metric_log: {ttl: event_date + INTERVAL 1 DAY DELETE}
+      error_log: {ttl: event_date + INTERVAL 1 DAY DELETE}
+      latency_log: {ttl: event_date + INTERVAL 1 DAY DELETE}
+      metric_log: {flush_interval_milliseconds: 30000, ttl: event_date + INTERVAL 1 DAY DELETE}
+      part_log: {ttl: event_date + INTERVAL 1 DAY DELETE}
+      processors_profile_log: {flush_interval_milliseconds: 30000, ttl: event_date + INTERVAL 1 DAY DELETE}
+      query_log: {flush_interval_milliseconds: 30000, partition_by: toYYYYMM(event_date), ttl: event_date + INTERVAL 1 DAY DELETE}
+      query_metric_log: {ttl: event_date + INTERVAL 1 DAY DELETE}
+      query_thread_log: {ttl: event_date + INTERVAL 1 DAY DELETE}
+      query_views_log: {ttl: event_date + INTERVAL 1 DAY DELETE}
+      session_log: {ttl: event_date + INTERVAL 1 DAY DELETE}
+      text_log: {flush_interval_milliseconds: 30000, ttl: event_date + INTERVAL 1 DAY DELETE}
+      trace_log: {flush_interval_milliseconds: 30000, ttl: event_date + INTERVAL 1 DAY DELETE}
+      zookeeper_log: {ttl: event_date + INTERVAL 1 DAY DELETE}
+      user_directories:
+        users_xml:
+          path: signoz.yaml
+      profiles:
+        default:
+          load_balancing: random
+          log_queries: 1
+      quotas:
+        default:
+          interval:
+            duration: 3600
+            queries: 0
+            errors: 0
+            result_rows: 0
+            read_rows: 0
+            execution_time: 0
+      users:
+        default:
+          password: "${CLICKHOUSE_PASSWORD}"
+          networks:
+            ip: ::/0
+          profile: default
+          quota: default
+          access_management: 1
+          named_collection_control: 1
+          show_named_collection: 1
+          show_named_collection_secrets: 1
+      EOF
+      cat > /etc/clickhouse-server/functions.yaml <<'EOF'
+      functions:
+        type: executable
+        name: histogramQuantile
+        command: ./histogramQuantile
+        format: CSV
+        return_type: Float64
+        argument:
+        - name: buckets
+          type: Array(Float64)
+        - name: counts
+          type: Array(Float64)
+        - name: quantile
+          type: Float64
+      EOF
+      # Fetch the histogramQuantile function SigNoz uses for metric percentiles, as upstream does.
+      bin=/var/lib/clickhouse/user_scripts/histogramQuantile
+      if [ ! -x "$$bin" ]; then
+        arch=$$(uname -m | sed -e s/aarch64/arm64/ -e s/x86_64/amd64/)
+        url="https://github.com/SigNoz/signoz/releases/download/histogram-quantile%2Fv0.0.1/histogram-quantile_linux_$${arch}.tar.gz"
+        mkdir -p /var/lib/clickhouse/user_scripts
+        for i in $$(seq 1 12); do
+          if wget -qO /tmp/hq.tar.gz "$$url" && tar -xzf /tmp/hq.tar.gz -C /tmp histogram-quantile; then
+            install -m 0755 /tmp/histogram-quantile "$$bin"
+            break
+          fi
+          echo "Could not download histogramQuantile, retrying"
+          sleep 5
+        done
+      fi
+      until (exec 3<>/dev/tcp/clickhouse-keeper/9181) 2>/dev/null; do sleep 2; done
+      exec /entrypoint.sh
+    volumes:
+    - ${CLICKHOUSE_DATA}:/var/lib/clickhouse
+    deploy:
+      replicas: 1
+  clickhouse-keeper:
+    image: docker.io/clickhouse/clickhouse-keeper:25.12.5
+    entrypoint:
+    - /bin/sh
+    - -ec
+    - |-
+      mkdir -p /etc/clickhouse-keeper
+      cat > /etc/clickhouse-keeper/keeper.yaml <<'EOF'
+      listen_host: 0.0.0.0
+      logger:
+        console: true
+        level: information
+      keeper_server:
+        tcp_port: 9181
+        server_id: 0
+        log_storage_path: /var/lib/clickhouse-keeper/coordination/log
+        snapshot_storage_path: /var/lib/clickhouse-keeper/coordination/snapshots
+        four_letter_word_white_list: '*'
+        coordination_settings:
+          operation_timeout_ms: 10000
+          session_timeout_ms: 30000
+          raft_logs_level: warning
+          snapshot_distance: 100000
+          snapshots_to_keep: 3
+          force_sync: false
+        raft_configuration:
+          server:
+          - id: 0
+            hostname: clickhouse-keeper
+            port: 9234
+      EOF
+      exec /usr/bin/clickhouse-keeper --config-file=/etc/clickhouse-keeper/keeper.yaml
+    volumes:
+    - ${KEEPER_DATA}:/var/lib/clickhouse-keeper
+    deploy:
+      replicas: 1
+  postgres:
+    image: docker.io/library/postgres:18
+    environment:
+      POSTGRES_DB: signoz
+      POSTGRES_USER: signoz
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+    volumes:
+    - ${DB_DATA}:/var/lib/postgresql
     deploy:
       replicas: 1

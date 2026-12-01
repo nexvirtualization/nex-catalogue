@@ -2,8 +2,8 @@
 x-nex:
   name: Sync-in
   summary: Share and synchronize files across devices
-  description: Connect an empty MariaDB database, set the address you open it at and let Generate create the
-    secrets. Sign in with the initial administrator.
+  description: Includes its own MariaDB database. Set the address you open it at and let Generate create
+    the secrets. Sign in with the initial administrator.
   category: management
   website: https://sync-in.com
   source: https://github.com/Sync-in/server
@@ -17,11 +17,11 @@ x-nex:
   web:
     port: 8080
   options:
-    DATABASE_URL:
-      label: MariaDB URL
+    DB_PASSWORD:
+      label: Database password
       type: password
-      help: 'Connection URL of an empty MariaDB database, for example mysql://user:password@host:3306/syncin.
-        Percent-encode special characters in credentials.'
+      generate: {format: alnum, length: 32}
+      help: Use Generate. Password of the bundled MariaDB account. Letters and digits only.
     ADMIN_USER:
       label: Admin user
       help: Login name of the first administrator, created once when the database is empty. Leave empty
@@ -53,6 +53,9 @@ x-nex:
     DATA:
       label: Workspace files
       help: Managed directory mounted at /app/data. Choose storage writable by the application.
+    DB_DATA:
+      label: MariaDB data
+      help: Keep this folder on This host and back it up with the app stopped.
 services:
   sync-in:
     image: docker.io/syncin/server:latest
@@ -67,7 +70,7 @@ services:
     volumes:
     - ${DATA}:/app/data
     environment:
-      SYNCIN_MYSQL_URL: ${DATABASE_URL}
+      SYNCIN_MYSQL_URL: mysql://sync_in:${DB_PASSWORD}@mariadb:3306/sync_in
       SYNCIN_SERVER_PUBLICURL: ${PUBLIC_URL:-http://localhost:8080}
       SYNCIN_AUTH_ENCRYPTIONKEY: ${ENCRYPTION_KEY}
       SYNCIN_AUTH_TOKEN_ACCESS_SECRET: ${ACCESS_SECRET}
@@ -75,5 +78,22 @@ services:
       INIT_ADMIN: 'true'
       INIT_ADMIN_LOGIN: ${ADMIN_USER:-admin}
       INIT_ADMIN_PASSWORD: ${ADMIN_PASSWORD}
+    deploy:
+      replicas: 1
+  mariadb:
+    image: docker.io/library/mariadb:11.8
+    command:
+    - --event-scheduler=ON
+    - --innodb_ft_cache_size=16000000
+    - --max-allowed-packet=1G
+    - --character-set-server=utf8mb4
+    - --collation-server=utf8mb4_uca1400_ai_ci
+    environment:
+      MARIADB_DATABASE: sync_in
+      MARIADB_USER: sync_in
+      MARIADB_PASSWORD: ${DB_PASSWORD}
+      MARIADB_RANDOM_ROOT_PASSWORD: '1'
+    volumes:
+    - ${DB_DATA}:/var/lib/mysql
     deploy:
       replicas: 1
