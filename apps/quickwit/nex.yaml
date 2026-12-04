@@ -11,18 +11,23 @@ x-nex:
   primary_service: quickwit
   scalable: false
   license: Apache-2.0
+  web:
+    service: quickwit
+    scheme: http
+    port: 7280
+    path: /ui
   options:
     DATA:
-      label: Quickwit indexes and metadata
-      help: Keep quickwit indexes and metadata in this managed folder between restarts.
+      label: Indexes and metadata
+      help: Index data and metadata for this single-node install. Keep it on This host and back it up.
     PORT:
-      label: Service port
+      label: Web and REST port
       help: The app listens on TCP port 7280 on its default Docker network. Nex does not publish it on host
-        addresses.
+        addresses. It serves the UI, search and ingest API without a login.
     GRPC_PORT:
-      label: Quickwit gRPC endpoint
+      label: gRPC port
       help: The app listens on TCP port 7281 on its default Docker network. Nex does not publish it on host
-        addresses.
+        addresses. Used by OpenTelemetry and Jaeger clients.
 services:
   quickwit:
     image: docker.io/quickwit/quickwit:latest

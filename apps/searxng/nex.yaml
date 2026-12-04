@@ -15,21 +15,23 @@ x-nex:
   - search
   - privacy
   - web
+  web:
+    service: searxng
+    scheme: http
+    port: 8080
   options:
     PORT:
       label: Web port
       help: The app listens on TCP port 8080 on its default Docker network. Nex does not publish it on host
-        addresses. No built-in login is enabled; restrict access to your trusted network. Configure engines in
-        the persistent settings.yml file.
+        addresses. There is no login, so keep it on a trusted network.
     CONFIG:
       label: Search configuration
-      help: Persistent /etc/searxng with generated settings.yml and instance secret. The image initializes missing
-        settings and may change ownership to its searxng account. Use a dedicated writable folder and back it up.
-        Edit settings.yml with Nex File Browser → Search configuration, then restart from ACTIONS.
+      help: Mounted at /etc/searxng. Holds settings.yml and the instance secret, created on first start. Edit
+        settings.yml in Nex File Browser to change engines, then restart the app.
     CACHE:
       label: Search cache
-      help: Persistent /var/cache/searxng for favicon and other cache data. Use a dedicated writable folder; the
-        image may change its ownership.
+      help: Mounted at /var/cache/searxng for favicons and other cached data. Use a dedicated folder; the image
+        may change its owner.
   primary_service: searxng
 services:
   searxng:

@@ -13,34 +13,40 @@ x-nex:
   scalable: false
   primary_service: mealie
   tags: [recipes, meals, household]
+  web:
+    service: mealie
+    scheme: http
+    port: 9000
   options:
     BASE_URL:
       label: Public web address
-      help: Required full URL used to open Mealie, including scheme and any port, for example http://192.168.1.10:9925. Used in notifications and authentication callbacks.
+      help: Full URL people use to open Mealie, including scheme and any port, for example
+        https://recipes.example.com. Used in share links, emails and sign-in callbacks.
     PUID:
       label: User ID
-      help: Numeric UID for the application; Data must be writable by this UID or the selected group.
+      help: Numeric user that owns the app's files, usually 1000. The data folder must be writable by this user.
     PGID:
       label: Group ID
-      help: Numeric GID with write access to Data.
+      help: Numeric group for the app's files, usually 1000. Nex does not change folder permissions for you.
     TZ:
       label: Time zone
-      help: IANA time zone name for meal plans and scheduled jobs, such as Etc/UTC.
+      help: IANA time zone for meal plans and scheduled jobs, for example Europe/London.
     PORT:
       label: Web port
       help: The app listens on TCP port 9000 on its default Docker network. Nex does not publish it on host
-        addresses. Change the initial administrator password immediately.
+        addresses. Sign in as changeme@example.com with password MyPassword and change both straight away.
     DATA:
       label: Recipes and settings
-      help: SQLite database, images and backups at /app/data. Select This host; SQLite on a network share can corrupt data. Back up this folder.
+      help: Mounted at /app/data. Holds the SQLite database, images and backups; keep it on This host, as SQLite
+        on a network share can corrupt data.
 services:
   mealie:
     image: ghcr.io/mealie-recipes/mealie:latest
     environment:
       ALLOW_SIGNUP: "false"
       BASE_URL: "${BASE_URL}"
-      PUID: "${PUID:-0}"
-      PGID: "${PGID:-0}"
+      PUID: "${PUID:-1000}"
+      PGID: "${PGID:-1000}"
       TZ: "${TZ:-Etc/UTC}"
     ports:
       - "${PORT:-9000}:9000/tcp"

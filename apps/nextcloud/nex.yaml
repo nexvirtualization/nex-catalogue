@@ -2,9 +2,9 @@
 x-nex:
   name: Nextcloud
   summary: Keep and share your files in a personal cloud
-  description: Personal file cloud using the Apache image and built-in SQLite database for a small household. Complete
-    the web installer immediately; SQLite and browser-triggered AJAX background jobs suit light use. Configure trusted
-    domains and HTTPS before remote access. Back up before updates and follow Nextcloud major-version upgrade requirements.
+  description: Personal file cloud using the Apache image and built-in SQLite database for a small household. Installs
+    automatically on first start with the administrator set here; SQLite and browser-triggered AJAX background jobs
+    suit light use. Use a TLS reverse proxy before remote access. Back up before updates and follow Nextcloud major-version upgrade requirements.
     One copy only. In Nex, keep one chosen host when using This host folders; local data has no automatic host failover.
   category: productivity
   website: https://nextcloud.com
@@ -15,23 +15,41 @@ x-nex:
   - files
   - cloud
   - sharing
+  web:
+    service: nextcloud
+    scheme: http
+    port: 80
   options:
+    ADMIN_USER:
+      label: Administrator username
+      help: Username for the first administrator account, created on first start.
+    ADMIN_PASSWORD:
+      label: Administrator password
+      type: password
+      generate: {format: alnum, length: 24}
+      help: Use Generate, then save the password; you sign in with it after install.
+    TRUSTED_DOMAINS:
+      label: Trusted addresses
+      help: Space-separated host names or IP addresses people will use to open Nextcloud, without scheme or
+        port, for example cloud.example.com 192.168.1.20. Applied at install; later edit trusted_domains in
+        config/config.php and restart.
     PORT:
       label: Web port
       help: The app listens on TCP port 80 on its default Docker network. Nex does not publish it on host
-        addresses. Finish the first-run web installer on a trusted network, create an administrator and select
-        SQLite. Add each access hostname to trusted_domains in config/config.php; use a TLS reverse proxy for
-        remote access. Use Nex File Browser → Files, settings and database → config/config.php to edit
-        trusted_domains, then restart from ACTIONS.
+        addresses.
     DATA:
       label: Files, settings and database
-      help: Persistent /var/www/html holds the application, uploads, config and SQLite database. The image initializes
-        it and uses www-data (UID/GID 33) for writes. Choose reliable storage on This host and back up this entire
-        folder. Keep major upgrades sequential; latest may skip unsupported intermediate versions.
+      help: Mounted at /var/www/html. Holds the app, uploads, config and SQLite database, written as www-data
+        (UID 33). Keep it on This host, back it up, and upgrade one major version at a time.
   primary_service: nextcloud
 services:
   nextcloud:
     image: nextcloud:latest
+    environment:
+      SQLITE_DATABASE: nextcloud
+      NEXTCLOUD_ADMIN_USER: ${ADMIN_USER:-admin}
+      NEXTCLOUD_ADMIN_PASSWORD: ${ADMIN_PASSWORD}
+      NEXTCLOUD_TRUSTED_DOMAINS: ${TRUSTED_DOMAINS}
     ports:
     - ${PORT:-80}:80/tcp
     volumes:

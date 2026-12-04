@@ -13,6 +13,10 @@ x-nex:
   scalable: false
   primary_service: paperless
   tags: [documents, ocr, archive]
+  web:
+    service: paperless
+    scheme: http
+    port: 8000
   options:
     PORT:
       label: Web port
@@ -20,44 +24,52 @@ x-nex:
         addresses. Use HTTPS for access beyond your trusted network.
     PUBLIC_URL:
       label: Public web address
-      help: Full address used in your browser, including scheme and port, for example
-        https://paperless.example.com. Use the app address and port 8000. Required for proxy CSRF and
-        allowed-host checks.
+      help: The full URL you open in your browser, including scheme and any port, for example
+        https://paperless.example.com. Paperless rejects requests sent to other addresses.
     SECRET_KEY:
       label: Signing secret
       type: password
-      help: Use Nex Generate for a unique signing secret, and keep it unchanged across restarts and restores. This is separate from the administrator password.
+      generate: {format: alnum, length: 64}
+      help: Use Generate. Keep it unchanged across restarts and restores.
     ADMIN_USER:
-      label: Initial administrator
-      help: Username created on first startup. Existing users are not changed by this setting.
+      label: Admin username
+      help: Created on first start. Changing it later does not rename the existing account.
     ADMIN_PASSWORD:
-      label: Initial administrator password
+      label: Admin password
       type: password
-      help: Required strong password for the initial administrator. Changing this field does not reset an existing account.
+      generate: {format: alnum, length: 24}
+      help: Password for the first admin account. Changing it later does not reset an existing account.
     TZ:
       label: Time zone
-      help: IANA time zone for document dates and scheduled tasks, such as Etc/UTC.
+      help: Time zone for document dates and scheduled tasks, for example Europe/London.
+    OCR_LANGUAGE:
+      label: Document language
+      help: Tesseract language code used for text recognition, such as eng or deu. Join several with +, for
+        example deu+eng. Built in are eng, deu, fra, ita and spa.
     USERMAP_UID:
       label: User ID
-      help: Numeric UID used for document files; all selected folders must be writable by this UID or its group.
+      help: Numeric UID that owns document files. All storage folders must be writable by this UID or its
+        group.
     USERMAP_GID:
       label: Group ID
-      help: Numeric GID with write access to all selected storage folders.
+      help: Numeric GID with write access to all storage folders.
     DATA:
-      label: Database and application data
-      help: SQLite database and index at /usr/src/paperless/data. Select This host, not a network share, and back up with Media.
+      label: Database and app data
+      help: SQLite database and search index. Keep it on This host, not a network share, and back it up with
+        the document archive.
     MEDIA:
       label: Document archive
-      help: Originals and generated documents. Back up together with Database and application data.
+      help: Original and processed documents. Back it up together with the database folder.
     CONSUME:
       label: Import inbox
-      help: Documents dropped here are imported and removed from this folder. Polling supports shared folders; use a dedicated inbox.
+      help: Files dropped here are imported, then deleted from this folder. Use a dedicated folder; shared
+        folders work.
     EXPORT:
       label: Document exports
-      help: Destination for exports made with the Paperless document_exporter tool.
+      help: Where the document_exporter tool writes backups and exports.
     BROKER_DATA:
-      label: Task broker data
-      help: Persistent task queue data for Valkey at /data. Use a separate writable folder on This host.
+      label: Task queue data
+      help: Valkey task queue data. Use a separate writable folder on This host.
 services:
   paperless:
     image: ghcr.io/paperless-ngx/paperless-ngx:latest
@@ -69,6 +81,7 @@ services:
       PAPERLESS_ADMIN_USER: "${ADMIN_USER:-admin}"
       PAPERLESS_ADMIN_PASSWORD: "${ADMIN_PASSWORD}"
       PAPERLESS_TIME_ZONE: "${TZ:-Etc/UTC}"
+      PAPERLESS_OCR_LANGUAGE: "${OCR_LANGUAGE:-eng}"
       PAPERLESS_CONSUMER_POLLING: "10"
       USERMAP_UID: "${USERMAP_UID:-1000}"
       USERMAP_GID: "${USERMAP_GID:-1000}"

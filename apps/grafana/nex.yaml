@@ -18,31 +18,40 @@ x-nex:
   - dashboards
   - metrics
   - alerts
+  web:
+    service: grafana
+    scheme: http
+    port: 3000
   options:
     ADMIN_USER:
-      label: Initial administrator username
-      help: Administrator name used when the database is first created. Changing this later does not rename an existing
-        account.
+      label: Admin username
+      help: Administrator account created with a new database. Changing it later does not rename the account.
     ADMIN_PASSWORD:
-      label: Initial administrator password
-      help: Use Generate for a unique initial password. It is applied only on first database creation; later password
-        changes belong in Grafana. Nex backup manifests include password answers, so protect the repository.
+      label: Admin password
       type: password
+      generate: {format: alnum, length: 24}
+      help: Use Generate. Only applied when the database is first created; change it later in Grafana. Nex
+        backup manifests include this answer, so protect them.
+    ROOT_URL:
+      label: Public URL
+      help: Optional full address users open, for example https://grafana.example.com. Used in alert and
+        share links; leave blank to use the app address.
     PORT:
       label: Web port
       help: The app listens on TCP port 3000 on its default Docker network. Nex does not publish it on host
         addresses.
     DATA:
       label: Dashboards and database
-      help: Keep Dashboards and database on This host. Nex creates a named volume initialized from the image; its
-        directory already belongs to Grafana UID 472, so no host chown is needed. A selected NFS/SMB folder must
-        grant UID 472 write access first. Include this folder in a stopped Nex backup.
+      help: Dashboards, users and the SQLite database. Keep on This host; a share must give UID 472 write access.
+        Back up this folder.
+  primary_service: grafana
 services:
   grafana:
     image: grafana/grafana:latest
     environment:
       GF_SECURITY_ADMIN_USER: ${ADMIN_USER:-admin}
       GF_SECURITY_ADMIN_PASSWORD: ${ADMIN_PASSWORD}
+      GF_SERVER_ROOT_URL: ${ROOT_URL:-}
       GF_USERS_ALLOW_SIGN_UP: 'false'
       GF_AUTH_ANONYMOUS_ENABLED: 'false'
     ports:

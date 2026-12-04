@@ -14,31 +14,33 @@ x-nex:
   - media
   - streaming
   - video
+  web:
+    service: jellyfin
+    scheme: http
+    port: 8096
   options:
     USER_UID:
       label: User ID
-      help: Numeric UID used to run the application. Its settings folder must be writable and its media folders
-        readable by this UID or the selected group.
+      help: Numeric user the server runs as, usually 1000. It must be able to write the settings and cache
+        folders and read your media.
     USER_GID:
       label: Group ID
-      help: Numeric GID used to run the application. Match the group allowed to access the selected storage; Nex
-        does not grant permissions automatically.
+      help: Numeric group the server runs as, usually 1000. Nex does not change folder permissions for you.
     PORT:
       label: Web port
       help: The app listens on TCP port 8096 on its default Docker network. Nex does not publish it on host
-        addresses. Finish the first-run wizard and create an administrator before allowing other users to
-        connect.
+        addresses. Finish the setup wizard and create the administrator before others can reach it.
     CONFIG:
       label: Settings and database
-      help: Persistent /config with accounts, settings and library database. Must be writable by the selected UID/GID;
-        prefer reliable storage on This host and back up this folder.
+      help: Mounted at /config. Holds accounts, settings and the library database; keep it on This host and
+        back it up.
     CACHE:
       label: Cache and transcodes
-      help: Writable /cache for artwork and temporary software transcodes. Allow enough free space for active streams.
+      help: Mounted at /cache. Artwork and temporary transcodes; allow a few GB of free space per active stream.
     MEDIA:
       label: Media library
-      help: Existing films, television and music at /media, mounted read-only. Must be readable by the selected
-        UID/GID. Choose folders under /media in the library wizard.
+      help: Your existing films, TV and music, mounted read-only at /media. Add folders under /media as
+        libraries in the setup wizard.
   primary_service: jellyfin
 services:
   jellyfin:

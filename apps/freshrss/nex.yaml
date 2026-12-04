@@ -2,9 +2,10 @@
 x-nex:
   name: FreshRSS
   summary: Read and organize RSS feeds in your own reader
-  description: RSS feed reader with a built-in SQLite database and automatic feed refresh twice an hour. Complete
-    the web installer immediately and choose SQLite for a standalone installation. One copy only. In Nex, keep one
-    chosen host when using This host folders; local data has no automatic host failover.
+  description: RSS feed reader with a built-in SQLite database and automatic feed refresh twice an hour. Nex
+    completes the installer and creates the administrator from the answers below, so there is no open setup page.
+    One copy only. In Nex, keep one chosen host when using This host folders; local data has no automatic host
+    failover.
   category: reading
   website: https://freshrss.org
   source: https://github.com/FreshRSS/FreshRSS
@@ -14,23 +15,34 @@ x-nex:
   - rss
   - feeds
   - reader
+  web:
+    service: freshrss
+    scheme: http
+    port: 80
   options:
+    ADMIN_USER:
+      label: Admin username
+      help: Administrator account created on first start. Use letters and digits, for example admin.
+    ADMIN_PASSWORD:
+      label: Admin password
+      type: password
+      generate: {format: alnum, length: 24}
+      help: Use Generate. Letters and digits only, as the image passes it on a command line. Only applied when
+        the account is first created; change it later in FreshRSS.
     TZ:
       label: Time zone
-      help: IANA time zone for the feed refresh scheduler, such as Etc/UTC.
+      help: IANA time zone for the feed refresh schedule, for example Europe/London.
     PORT:
       label: Web port
       help: The app listens on TCP port 80 on its default Docker network. Nex does not publish it on host
-        addresses. Finish the installer and create the administrator immediately on a trusted network; choose
-        SQLite as the database.
+        addresses.
     DATA:
       label: Accounts, feeds and database
-      help: Persistent /var/www/FreshRSS/data with settings, accounts and the SQLite database. The image uses www-data
-        (UID/GID 33) and needs write access. Prefer reliable storage on This host and back up this folder.
+      help: Settings, accounts and the SQLite database. Must be writable by www-data (UID/GID 33). Prefer This
+        host and back up this folder.
     EXTENSIONS:
       label: Extensions
-      help: Persistent /var/www/FreshRSS/extensions for optional trusted extensions. Must be writable by www-data
-        (UID/GID 33).
+      help: Optional trusted extensions. Must be writable by www-data (UID/GID 33).
   primary_service: freshrss
 services:
   freshrss:
@@ -38,6 +50,8 @@ services:
     environment:
       TZ: ${TZ:-Etc/UTC}
       CRON_MIN: 1,31
+      FRESHRSS_INSTALL: --default-user ${ADMIN_USER:-admin} --db-type sqlite
+      FRESHRSS_USER: --user ${ADMIN_USER:-admin} --password ${ADMIN_PASSWORD}
     ports:
     - ${PORT:-80}:80/tcp
     volumes:

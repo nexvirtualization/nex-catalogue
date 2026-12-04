@@ -4,38 +4,40 @@ x-nex:
   summary: Self-hosted Git with pull requests, issues and packages
   description: >-
     Lightweight Git service with a web interface, code review, issue tracking, wikis and a package registry.
-    Uses the built-in SQLite database, so repositories, settings and data all live in one folder. One copy only.
+    Uses the built-in SQLite database, so repositories, settings and data all live in one folder. Open sign-up
+    is disabled; the administrator adds other users. One copy only.
   category: development
   website: https://about.gitea.com
   source: https://github.com/go-gitea/gitea
   license: MIT
   scalable: false
   tags: [git, code, devops]
+  web:
+    service: gitea
+    scheme: http
+    port: 3000
   options:
     PORT:
       label: Web port
       help: The app listens on TCP port 3000 on its default Docker network. Nex does not publish it on host
-        addresses. Until the install page is finished, anyone who opens it can claim the administrator account,
-        so complete it straight after deploying on a trusted network. Open sign-up stays disabled; the
-        administrator adds other users.
+        addresses. Finish the install page straight after deploying, since whoever completes it can claim the
+        administrator account.
     SSH_PORT:
       label: SSH port
       help: The app listens on TCP port 22 on its default Docker network. Nex does not publish it on host
-        addresses.
+        addresses. Gitea also shows this port in SSH clone URLs.
     USER_UID:
       label: User ID
-      help: Numeric UID that owns repository and database files. The data folder must be writable by this UID or the group below.
+      help: Numeric user that owns repositories and the database, for example 1000. The data folder must be
+        writable by this user.
     USER_GID:
       label: Group ID
-      help: Numeric GID for repository and database files; match the selected folder's write permissions.
+      help: Numeric group for repositories and the database, for example 1000.
     DATA:
       label: Repositories and settings
-      help: >-
-        Persistent /data for repositories, the SQLite database, app.ini, SSH host keys and uploads.
-        Choose This host for the default setup. Before using a share, make sure the configured
-        Gitea UID and GID can traverse and write the selected folder and its existing Gitea data.
-        Gitea's startup also needs to initialize files and set ownership and permissions, which
-        the share may restrict. Back up this folder.
+      help: Repositories, the SQLite database, app.ini, SSH host keys and uploads. Choose This host; a share must
+        let the user and group above write and change ownership. Back up this folder.
+  primary_service: gitea
 services:
   gitea:
     image: docker.gitea.com/gitea:latest

@@ -2,8 +2,8 @@
 x-nex:
   name: MeshCentral
   summary: Administer your registered devices through a web console
-  description: Select a prepared configuration with the browser-facing address. Keep the console private
-    during onboarding and create your administrator before enrolling your own devices.
+  description: The first account created becomes the administrator and later sign-ups are disabled, so keep
+    the console private until you have created it. Settings set here are reapplied to config.json on each start.
   category: management
   website: https://github.com/Ylianst/MeshCentral
   source: https://github.com/Ylianst/MeshCentral
@@ -11,23 +11,36 @@ x-nex:
   primary_service: meshcentral
   scalable: false
   license: Apache-2.0
+  web:
+    service: meshcentral
+    scheme: https
+    port: 443
   options:
+    SERVER_NAME:
+      label: Server address
+      help: Host name or IP address that browsers and agents use to reach MeshCentral, for example
+        mesh.example.com or 192.168.1.20. Agents are tied to it, so choose a stable name.
     DATA:
       label: Configuration and database
-      help: Keep configuration and database in this managed folder between restarts.
+      help: Mounted at /opt/meshcentral/meshcentral-data. Holds config.json, certificates and the database;
+        back it up.
     FILES:
       label: Managed files
-      help: Keep managed files in this managed folder between restarts.
+      help: Mounted at /opt/meshcentral/meshcentral-files. Files uploaded to and from managed devices.
     BACKUPS:
       label: Server backups
-      help: Keep server backups in this managed folder between restarts.
+      help: Mounted at /opt/meshcentral/meshcentral-backups. MeshCentral writes its own backups here.
     PORT:
-      label: Service port
-      help: The app listens on TCP port 443 on its default Docker network. Nex does not publish it on host
-        addresses.
+      label: Web port
+      help: The app listens on TCP port 443 (HTTPS, self-signed) on its default Docker network. Nex does not
+        publish it on host addresses.
 services:
   meshcentral:
     image: ghcr.io/ylianst/meshcentral:latest
+    environment:
+      DYNAMIC_CONFIG: "true"
+      HOSTNAME: ${SERVER_NAME}
+      ALLOW_NEW_ACCOUNTS: "false"
     volumes:
     - ${DATA}:/opt/meshcentral/meshcentral-data
     - ${FILES}:/opt/meshcentral/meshcentral-files

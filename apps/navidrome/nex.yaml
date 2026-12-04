@@ -15,19 +15,22 @@ x-nex:
   - music
   - streaming
   - subsonic
+  web:
+    service: navidrome
+    scheme: http
+    port: 4533
   options:
     PORT:
       label: Web port
       help: The app listens on TCP port 4533 on its default Docker network. Nex does not publish it on host
-        addresses. Open it on a trusted network and create the administrator before exposing it to other users.
+        addresses. The first visitor becomes the administrator, so open it yourself before others can reach it.
     DATA:
       label: Settings and database
-      help: Persistent /data for the database, playlists and artwork cache. Must be writable by the image default
-        root user; prefer reliable storage on This host and back it up.
+      help: Mounted at /data. Holds the database, playlists and artwork cache; keep it on This host and back it up.
     MUSIC:
       label: Music library
-      help: Existing music at /music, mounted read-only. The image default root user needs read and directory traversal
-        permissions; NAS export permissions still apply.
+      help: Your existing music, mounted read-only at /music. The app runs as root inside the container, so it
+        can read any folder your share or NAS export allows.
   primary_service: navidrome
 services:
   navidrome:

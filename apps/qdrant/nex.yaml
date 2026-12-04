@@ -13,18 +13,24 @@ x-nex:
   docs: https://qdrant.tech/documentation/operations/configuration/
   license: Apache-2.0
   primary_service: qdrant
+  web:
+    service: qdrant
+    scheme: http
+    port: 6333
+    path: /dashboard
   options:
     PORT:
-      label: Port
+      label: REST port
       help: The app listens on TCP port 6333 on its default Docker network. Nex does not publish it on host
-        addresses.
+        addresses. gRPC is on port 6334.
     API_KEY:
       label: API key
-      help: Generate a key and configure clients to send it in the api-key header.
       type: password
+      generate: {format: alnum, length: 32}
+      help: Use Generate. Clients send it in the api-key header, and the dashboard asks for it.
     DATA:
       label: Vector data
-      help: Use This host with a local block-backed filesystem. Back up snapshots before upgrades.
+      help: Collections and snapshots. Use This host on a local disk, and take snapshots before upgrades.
 services:
   qdrant:
     image: docker.io/qdrant/qdrant:latest

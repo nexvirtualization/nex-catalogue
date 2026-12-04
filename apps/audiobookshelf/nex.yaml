@@ -16,30 +16,38 @@ x-nex:
   - audiobooks
   - podcasts
   - streaming
+  web:
+    service: audiobookshelf
+    scheme: http
+    port: 80
   options:
+    TZ:
+      label: Time zone
+      help: IANA time zone for scheduled podcast downloads and backups, for example Europe/London.
     PORT:
       label: Web port
       help: The app listens on TCP port 80 on its default Docker network. Nex does not publish it on host
-        addresses. Finish first-run administrator setup immediately on a trusted network.
+        addresses. Create the root administrator straight after install.
     CONFIG:
       label: Settings and database
-      help: 'Persistent /config. Choose This host: the SQLite database requires local storage. Must be writable
-        by the image default root user; back up this folder.'
+      help: The SQLite database and settings. Choose This host, as the database needs local storage, and back
+        up this folder.
     METADATA:
       label: Metadata and covers
-      help: Persistent /metadata for covers, streams, backups and downloaded metadata. Must be writable by the image
-        default root user.
+      help: Covers, cached streams, downloaded metadata and the app's own backups.
     AUDIOBOOKS:
       label: Audiobooks
-      help: Audiobook library at /audiobooks. Must be writable by the image default root user for uploads, metadata
-        edits and embedded chapter tools.
+      help: Your audiobook library, one folder per book. The app runs as root and needs write access for uploads
+        and metadata edits.
     PODCASTS:
       label: Podcasts
-      help: Podcast library and downloads at /podcasts. Must be writable by the image default root user.
+      help: Where podcast episodes are downloaded. The app runs as root and needs write access.
   primary_service: audiobookshelf
 services:
   audiobookshelf:
     image: ghcr.io/advplyr/audiobookshelf:latest
+    environment:
+      TZ: ${TZ:-Etc/UTC}
     ports:
     - ${PORT:-80}:80/tcp
     volumes:

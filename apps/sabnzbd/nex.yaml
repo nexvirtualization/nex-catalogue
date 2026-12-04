@@ -8,34 +8,40 @@ x-nex:
   source: https://github.com/sabnzbd/sabnzbd
   license: GPL-2.0-or-later
   scalable: false
+  primary_service: sabnzbd
+  web:
+    service: sabnzbd
+    scheme: http
+    port: 8080
   options:
     PORT:
       label: Web port
       help: The app listens on TCP port 8080 on its default Docker network. Nex does not publish it on host
-        addresses. Complete initial setup on a trusted network and enable authentication.
+        addresses. Finish the setup wizard on a trusted network and turn on a login in Config, General.
     PUID:
       label: User ID
-      help: Numeric owner of application files. Both selected folders must be writable by this UID and the group below; share ACLs and root squash still apply.
+      help: Numeric user that owns the app's files, usually 1000. Both folders must be writable by this user.
     PGID:
       label: Group ID
-      help: Numeric group for application files; match the selected folders' write permissions.
+      help: Numeric group for the app's files, usually 1000. Match the group that can write both folders.
     TZ:
       label: Time zone
-      help: IANA time zone, for example Etc/UTC.
+      help: IANA time zone used for schedules and logs, for example Europe/London.
     CONFIG:
       label: Settings and queue
-      help: Persistent /config holds provider credentials, API keys and queue state. Use reliable writable storage and protect backups.
+      help: Mounted at /config. Holds Usenet provider logins, API keys and the queue; back it up and keep it private.
     DATA:
-      label: Downloads and unpacking
-      help: Writable /data for temporary and completed downloads; allow room for unpacking. To share downloads, select the same existing folder on the same share in each app.
+      label: Downloads folder
+      help: Mounted at /data for incomplete and finished downloads; leave room for unpacking. To hand downloads to
+        Sonarr or Radarr, pick the same folder on the same share in each app.
 services:
   sabnzbd:
     image: ghcr.io/linuxserver/sabnzbd:latest
     ports:
       - "${PORT:-8080}:8080/tcp"
     environment:
-      PUID: "${PUID:-0}"
-      PGID: "${PGID:-0}"
+      PUID: "${PUID:-1000}"
+      PGID: "${PGID:-1000}"
       TZ: "${TZ:-Etc/UTC}"
     volumes:
       - "${CONFIG}:/config"

@@ -19,23 +19,27 @@ x-nex:
   - dns
   - ad-blocking
   - privacy
+  web:
+    service: adguard-home
+    scheme: http
+    port: 80
   options:
     SETUP_PORT:
-      label: Initial setup port
+      label: Setup wizard port
       help: The app listens on TCP port 3000 on its default Docker network. Nex does not publish it on host
-        addresses.
+        addresses. Open it once after install to create the administrator.
     PORT:
       label: Web port
       help: The app listens on TCP port 80 on its default Docker network. Nex does not publish it on host
-        addresses. Configure LAN DNS clients to use APP-IP:53.
+        addresses. Point LAN DNS clients at APP-IP port 53.
     WORK:
       label: DNS data
-      help: Keep DNS data on This host. Nex creates /opt/adguardhome/work as persistent storage; no host folder
-        setup is needed. Include this folder and Configuration together in a stopped Nex backup.
+      help: Query logs, statistics and filter lists. Keep on This host and back up together with Configuration.
     CONFIG:
       label: Configuration
-      help: Keep Configuration on This host. Nex creates /opt/adguardhome/conf; the wizard writes AdGuardHome.yaml
-        and credentials. Include it with DNS data in a stopped Nex backup.
+      help: AdGuardHome.yaml with settings and the administrator login. Keep on This host and back up together
+        with DNS data.
+  primary_service: adguard-home
 services:
   adguard-home:
     image: adguard/adguardhome:latest

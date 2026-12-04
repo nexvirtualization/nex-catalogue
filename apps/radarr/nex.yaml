@@ -9,36 +9,42 @@ x-nex:
   source: https://github.com/Radarr/Radarr
   license: GPL-3.0
   scalable: false
+  primary_service: radarr
   tags: [movies, automation]
+  web:
+    service: radarr
+    scheme: http
+    port: 7878
   options:
     PUID:
       label: User ID
-      help: Numeric UID used by the application. Both storage and any imported files must be writable by this UID or the selected group.
+      help: Numeric UID the app runs as. Storage folders must be writable by this UID or the group below.
     PGID:
       label: Group ID
-      help: Numeric GID used by the application. Match the group allowed to write its storage; Nex does not grant these permissions automatically.
+      help: Numeric GID the app runs as. Match the group that can write the storage folders.
     TZ:
       label: Time zone
-      help: IANA time zone name, such as Etc/UTC.
+      help: Time zone for schedules and logs, for example Europe/London.
     PORT:
       label: Web port
       help: The app listens on TCP port 7878 on its default Docker network. Nex does not publish it on host
-        addresses. Set up application authentication before allowing other users to connect.
+        addresses. Radarr asks you to create a login on first visit.
     CONFIG:
       label: Configuration
-      help: Persistent settings, database and credentials at /config. Must be writable by the selected UID/GID; back up this folder.
+      help: Settings, database and API keys. Must be writable by the user ID above; back it up.
     DATA:
-      label: Library and downloads
-      help: Media at /data; use /data/movies for the library and /data/downloads for imports. To share with another app, select the same existing folder on the same share. Must be writable by PUID/PGID.
+      label: Movies and downloads
+      help: Mounted at /data. Use /data/movies for the library and /data/downloads for your download client.
+        Select the same folder in the download client so imports can use hardlinks.
 services:
   radarr:
     image: ghcr.io/linuxserver/radarr:latest
     environment:
-      PUID: "${PUID:-0}"
-      PGID: "${PGID:-0}"
+      PUID: "${PUID:-1000}"
+      PGID: "${PGID:-1000}"
       TZ: "${TZ:-Etc/UTC}"
     ports:
-      - "${PORT:-7878}:7878"
+      - "${PORT:-7878}:7878/tcp"
     volumes:
       - "${CONFIG}:/config"
       - "${DATA}:/data"

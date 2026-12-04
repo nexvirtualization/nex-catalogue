@@ -18,19 +18,27 @@ x-nex:
   - uptime
   - alerts
   - status-page
+  web:
+    service: uptime-kuma
+    scheme: http
+    port: 3001
   options:
+    TZ:
+      label: Time zone
+      help: IANA time zone for check times and notifications, for example Europe/London.
     PORT:
       label: Web port
       help: The app listens on TCP port 3001 on its default Docker network. Nex does not publish it on host
-        addresses.
+        addresses. Create the admin account on first visit before others can reach it.
     DATA:
       label: Monitoring database
-      help: Keep Monitoring database on This host; do not select an NFS share. Nex initializes the persistent /app/data
-        volume without host directory setup. Select this folder in ACTIONS, Back up now and use the stopped-copy
-        option for consistent SQLite state.
+      help: Mounted at /app/data. Keep it on This host, not an NFS share, as upstream does not support NFS.
+        Back it up with the stopped-copy option.
 services:
   uptime-kuma:
     image: louislam/uptime-kuma:latest
+    environment:
+      TZ: ${TZ:-Etc/UTC}
     ports:
     - ${PORT:-3001}:3001/tcp
     volumes:

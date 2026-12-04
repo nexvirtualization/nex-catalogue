@@ -9,32 +9,50 @@ x-nex:
   website: https://github.com/linuxserver/docker-swag
   docs: https://docs.linuxserver.io/general/swag/
   primary_service: swag
+  web:
+    service: swag
+    scheme: https
+    port: 443
   options:
     PUBLIC_DOMAIN:
-      label: Public domain
+      label: Domain
+      help: The domain you control and point at this app, for example example.com or myhome.duckdns.org.
     VALIDATION:
-      label: Validation
-    ACME_EMAIL:
-      label: Acme email
+      label: Validation method
+      help: How Let's Encrypt checks you own the domain. Enter http (needs port 80 reachable from the
+        internet) or dns (needs a DNS plugin below).
+    DNSPLUGIN:
+      label: DNS plugin
+      help: Only for dns validation. Your DNS provider, for example cloudflare, duckdns or route53. Put its
+        credentials in /config/dns-conf, then restart the app.
     SUBDOMAINS:
       label: Subdomains
+      help: Comma-separated subdomains to include, no spaces, for example www,cloud. Enter wildcard for
+        *.domain (dns validation only).
+    ACME_EMAIL:
+      label: Email for certificate notices
+      help: Optional address for certificate expiry warnings.
     PUID:
-      label: Puid
+      label: User ID
+      help: Numeric user that owns the app's files, usually 1000.
     PGID:
-      label: Pgid
+      label: Group ID
+      help: Numeric group for the app's files, usually 1000.
     TZ:
-      label: Tz
+      label: Time zone
+      help: IANA time zone used for logs and fail2ban, for example Europe/London.
     CONFIG:
-      label: Config folder
-      help: Choose the Nex-managed folder mounted at /config.
+      label: Configuration
+      help: Mounted at /config. Holds certificates, nginx proxy configs and DNS credentials; back it up and
+        keep it private.
     PORT:
-      label: Port 443/tcp
+      label: HTTPS port
       help: The app listens on TCP port 443 on its default Docker network. Nex does not publish it on host
         addresses.
     PORT_2:
-      label: Port 80/tcp
+      label: HTTP port
       help: The app listens on TCP port 80 on its default Docker network. Nex does not publish it on host
-        addresses.
+        addresses. HTTP validation needs this port reachable from the internet.
   post_install: Point DNS at the app address and make the selected ACME validation reachable. Configure proxy
     destinations with Nex application DNS names.
 services:
@@ -45,7 +63,8 @@ services:
     environment:
       URL: ${PUBLIC_DOMAIN}
       VALIDATION: ${VALIDATION:-http}
-      EMAIL: ${ACME_EMAIL}
+      EMAIL: ${ACME_EMAIL:-}
+      DNSPLUGIN: ${DNSPLUGIN:-}
       SUBDOMAINS: ${SUBDOMAINS:-www}
       PUID: ${PUID:-1000}
       PGID: ${PGID:-1000}

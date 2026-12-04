@@ -15,36 +15,37 @@ x-nex:
   - sync
   - files
   - backup
+  web:
+    service: syncthing
+    scheme: http
+    port: 8384
   options:
     PUID:
       label: User ID
-      help: Numeric UID for the application. The upstream image initializes the root of its dedicated Data folder
-        to this UID; existing share exports must permit this access.
+      help: Numeric user that owns synced files, usually 1000. The image sets the data folder's owner to this
+        user on start; NAS shares must allow it.
     PGID:
       label: Group ID
-      help: Numeric GID for the application. The dedicated Data folder is initialized by the upstream image; existing
-        files and NAS export permissions must allow this group access.
+      help: Numeric group for synced files, usually 1000. Existing files and NAS shares must allow this group.
     PORT:
       label: Web port
       help: The app listens on TCP port 8384 on its default Docker network. Nex does not publish it on host
-        addresses. Set GUI authentication and HTTPS in Syncthing settings before granting other users access.
+        addresses. Set a GUI username and password in Settings right after install.
     SYNC_PORT:
-      label: TCP synchronization port
+      label: Sync port
       help: The app listens on TCP port 22000 on its default Docker network. Nex does not publish it on host
-        addresses.
+        addresses. Other devices connect here to sync.
     DATA:
-      label: Device settings and synchronized files
-      help: Persistent /var/syncthing contains config (device identity, settings and index) and Sync (default synchronized
-        folder). Start with This host; the image initializes the folder owner. Back up the complete folder to preserve
-        identity and data. In the Syncthing UI use /var/syncthing/Sync or subfolders; in Nex File Browser choose
-        this app folder.
+      label: Settings and synced files
+      help: Mounted at /var/syncthing. config holds the device identity; Sync is the default shared folder. In
+        Syncthing, add folders under /var/syncthing/Sync. Back up the whole folder to keep the device identity.
   primary_service: syncthing
 services:
   syncthing:
     image: syncthing/syncthing:latest
     environment:
-      PUID: ${PUID:-0}
-      PGID: ${PGID:-0}
+      PUID: ${PUID:-1000}
+      PGID: ${PGID:-1000}
       STGUIADDRESS: 0.0.0.0:8384
     ports:
     - ${PORT:-8384}:8384/tcp

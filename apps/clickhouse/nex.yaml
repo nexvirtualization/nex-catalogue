@@ -11,31 +11,42 @@ x-nex:
   primary_service: clickhouse
   scalable: false
   license: Apache-2.0
+  web:
+    service: clickhouse
+    scheme: http
+    port: 8123
+    path: /play
   options:
     DB_USER:
-      label: Database user
-      help: Initial ClickHouse user name.
+      label: Admin user
+      help: Name of the ClickHouse user created on first start, with full access management rights.
     DB_PASSWORD:
-      label: Database password
+      label: Admin password
       type: password
-      help: Use Nex Generate for the user password.
+      generate: {format: alnum, length: 32}
+      help: Use Generate for a strong password. Applications and clients sign in with this user and password.
+    DB_NAME:
+      label: Initial database
+      help: Optional database to create on first start, for example analytics. Leave blank to use only the
+        built-in default database.
     DATA:
-      label: ClickHouse database
-      help: Tables and database state.
+      label: ClickHouse data
+      help: Tables and database state. Prefer This host for performance and back up this folder.
     PORT:
-      label: Service port
+      label: HTTP port
       help: The app listens on TCP port 8123 on its default Docker network. Nex does not publish it on host
-        addresses.
+        addresses. Serves the HTTP API and the /play query page.
     NATIVE_PORT:
-      label: Native SQL port
+      label: Native protocol port
       help: The app listens on TCP port 9000 on its default Docker network. Nex does not publish it on host
-        addresses.
+        addresses. Used by clickhouse-client and native drivers.
 services:
   clickhouse:
     image: docker.io/clickhouse/clickhouse-server:latest
     environment:
       CLICKHOUSE_USER: ${DB_USER:-admin}
       CLICKHOUSE_PASSWORD: ${DB_PASSWORD}
+      CLICKHOUSE_DB: ${DB_NAME:-}
       CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: '1'
     volumes:
     - ${DATA}:/var/lib/clickhouse

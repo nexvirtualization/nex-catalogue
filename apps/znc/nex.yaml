@@ -2,8 +2,8 @@
 x-nex:
   name: ZNC
   summary: Keep persistent IRC connections with a bouncer
-  description: Complete the first-run configuration in the app folder following the image documentation.
-    Configure TLS and user access before letting clients connect to the bouncer.
+  description: The image creates a starter configuration on first start. Sign in to the web admin with
+    admin / admin, change the password, then configure TLS and users before letting clients connect.
   category: communication
   website: https://github.com/znc/znc
   source: https://github.com/znc/znc
@@ -11,20 +11,34 @@ x-nex:
   primary_service: znc
   scalable: false
   license: Apache-2.0
+  web:
+    service: znc
+    scheme: http
+    port: 6501
   options:
+    PUID:
+      label: User ID
+      help: Numeric user that owns the app's files, usually 1000.
+    PGID:
+      label: Group ID
+      help: Numeric group for the app's files, usually 1000.
+    TZ:
+      label: Time zone
+      help: IANA time zone used for logs and timestamps, for example Europe/London.
     CONFIG:
       label: Bouncer configuration
-      help: ZNC configuration, accounts and runtime state.
+      help: Mounted at /config. Holds ZNC settings, accounts, network logins and logs; back it up.
     PORT:
-      label: Service port
-      help: The app listens on TCP port 6501 on its default Docker network. Nex does not publish it on host
-        addresses.
+      label: Web and IRC port
+      help: The app listens on TCP port 6501 on its default Docker network for the web admin and IRC clients.
+        Nex does not publish it on host addresses. The first login is admin / admin; change it straight away.
 services:
   znc:
     image: lscr.io/linuxserver/znc:latest
     environment:
-      PUID: '1000'
-      PGID: '1000'
+      PUID: ${PUID:-1000}
+      PGID: ${PGID:-1000}
+      TZ: ${TZ:-Etc/UTC}
     volumes:
     - ${CONFIG}:/config
     ports:

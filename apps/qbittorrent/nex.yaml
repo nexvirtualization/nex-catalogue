@@ -2,47 +2,54 @@
 x-nex:
   name: qBittorrent
   summary: Standalone BitTorrent downloads with a web interface
-  description: Store torrent state and downloads in separate Nex-managed folders. One copy only; incoming peers use TCP in this package.
+  description: Store torrent state and downloads in separate Nex-managed folders. One copy only; incoming peers use TCP in this package. On first start, sign in as admin with the temporary password printed in the app log, then set your own.
   category: downloads
   website: https://www.qbittorrent.org/
   source: https://github.com/qbittorrent/qBittorrent
   license: GPL-3.0-or-later
   scalable: false
+  primary_service: qbittorrent
+  web:
+    service: qbittorrent
+    scheme: http
+    port: 8080
   options:
     WEBUI_PORT:
       label: Web port
       help: The app listens on TCP port 8080 on its default Docker network. Nex does not publish it on host
-        addresses. Keep CSRF and host-header checks enabled.
+        addresses. Sign in as admin with the temporary password printed in the app log on first start.
     TORRENTING_PORT:
-      label: TCP peer port
+      label: Peer port
       help: The app listens on TCP port 6881 on its default Docker network. Nex does not publish it on host
-        addresses.
+        addresses. Publish it to accept incoming peers.
     PUID:
       label: User ID
-      help: Numeric owner of application files. Both selected folders must be writable by this UID and the group below; share ACLs and root squash still apply.
+      help: Numeric UID that owns downloads and settings. Both folders must be writable by this UID or the
+        group below.
     PGID:
       label: Group ID
-      help: Numeric group for application files; match the selected folders' write permissions.
+      help: Numeric GID that owns downloads and settings. Match the group that can write both folders.
     TZ:
       label: Time zone
-      help: IANA time zone, for example Etc/UTC.
+      help: Time zone for schedules and logs, for example Europe/London.
     CONFIG:
       label: Settings and torrent state
-      help: Persistent /config, including credentials and resume state. Use reliable writable storage; back this up as well as downloads.
+      help: qBittorrent settings, login and resume data. Back it up along with your downloads.
     DATA:
       label: Downloads
-      help: Writable /data for save and incomplete paths. To share downloads, select the same existing folder on the same share in each app.
+      help: Mounted at /data. Set the save path to /data/downloads in qBittorrent. To share with Radarr or
+        Sonarr, select the same folder in each app.
 services:
   qbittorrent:
     image: ghcr.io/linuxserver/qbittorrent:latest
     ports:
-      - "${WEBUI_PORT:-8080}:${WEBUI_PORT:-8080}/tcp"
+      - "${WEBUI_PORT:-8080}:8080/tcp"
       - "${TORRENTING_PORT:-6881}:${TORRENTING_PORT:-6881}/tcp"
     environment:
-      PUID: "${PUID:-0}"
-      PGID: "${PGID:-0}"
+      PUID: "${PUID:-1000}"
+      PGID: "${PGID:-1000}"
       TZ: "${TZ:-Etc/UTC}"
-      WEBUI_PORT: "${WEBUI_PORT:-8080}"
+      WEBUI_PORT: "8080"
       TORRENTING_PORT: "${TORRENTING_PORT:-6881}"
     volumes:
       - "${CONFIG}:/config"

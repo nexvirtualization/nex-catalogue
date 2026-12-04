@@ -15,28 +15,33 @@ x-nex:
   source: https://github.com/pi-hole/pi-hole
   license: EUPL-1.2
   scalable: false
+  primary_service: pi-hole
   tags:
   - dns
   - ad-blocking
   - privacy
+  web:
+    service: pi-hole
+    scheme: http
+    port: 80
+    path: /admin/
   options:
     TZ:
       label: Time zone
-      help: IANA time zone for logs, such as Etc/UTC.
+      help: Time zone for logs and statistics, for example Europe/London.
     PASSWORD:
-      label: Administrator password
-      help: Use Generate for a unique password for http://APP-IP/admin/. Password answers are held in deployment
-        settings and backup manifests; protect Nex access and the backup repository.
+      label: Admin password
       type: password
+      generate: {format: alnum, length: 24}
+      help: Use Generate. Sign in with it at http://APP-IP/admin/. Nex keeps it in deployment settings and
+        backups, so protect access to both.
     PORT:
       label: Web port
       help: The app listens on TCP port 80 on its default Docker network. Nex does not publish it on host
         addresses.
     CONFIG:
       label: Pi-hole configuration
-      help: Keep Pi-hole configuration on This host. Nex creates its persistent /etc/pihole volume; no host directory
-        bootstrap is needed. Include this folder in a stopped Nex backup to preserve passwords, blocklists, settings
-        and databases.
+      help: Settings, blocklists and query databases. Keep it on This host and include it in a stopped backup.
 services:
   pi-hole:
     image: pihole/pihole:latest

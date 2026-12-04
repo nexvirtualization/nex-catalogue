@@ -3,7 +3,7 @@ x-nex:
   name: Nginx Proxy Manager
   summary: Manage reverse proxies and HTTPS certificates in a web UI
   description: HTTPS reverse proxy using SQLite. In Network choose a registered cluster VLAN reachable by your
-    clients, Fixed address/prefix and Default gateway. Open http://APP-IP:81 and complete admin setup. Public
+    clients, Fixed address/prefix and Default gateway. Open http://APP-IP:81 and sign in with the administrator email and password set here. Public
     DNS/router forwarding should reach APP-IP ports 80 and 443. In Proxy Hosts use the destination Nex app's
     Name inside applications from its Review/Summary and its internal port, such as a Grafana installation's
     name with port 3000. The shared Nex app network already connects these apps. Enable WebSockets where the
@@ -19,36 +19,51 @@ x-nex:
   - reverse-proxy
   - https
   - certificates
+  primary_service: nginx-proxy-manager
+  web:
+    service: nginx-proxy-manager
+    scheme: http
+    port: 81
   options:
+    ADMIN_EMAIL:
+      label: Administrator email
+      help: Email address you sign in with. The account is created on first start.
+    ADMIN_PASSWORD:
+      label: Administrator password
+      type: password
+      generate: {format: alnum, length: 24}
+      help: Use Generate, then save the password; you sign in with it on port 81.
     TZ:
       label: Time zone
-      help: IANA time zone for logs and certificate tasks, such as Etc/UTC.
+      help: IANA time zone for logs and certificate renewals, for example Europe/London.
     PORT:
-      label: Administration port
+      label: Admin port
       help: The app listens on TCP port 81 on its default Docker network. Nex does not publish it on host
-        addresses.
+        addresses. This is the management UI.
     HTTP_PORT:
       label: Proxy HTTP port
       help: The app listens on TCP port 80 on its default Docker network. Nex does not publish it on host
-        addresses. For upstreams use Nex Name inside applications plus the internal app port.
+        addresses. Forward public port 80 here for HTTP and Let's Encrypt checks.
     HTTPS_PORT:
       label: Proxy HTTPS port
       help: The app listens on TCP port 443 on its default Docker network. Nex does not publish it on host
-        addresses. Forward public port 443 to that address if remote access is intended.
+        addresses. Forward public port 443 here for remote access.
     DATA:
       label: Proxy configuration and database
-      help: Keep Proxy configuration and database on This host. Nex initializes /data without host directory setup.
-        Include this folder and Certificates together in a stopped Nex backup.
+      help: Mounted at /data. Holds proxy hosts, settings and the SQLite database; keep it on This host and back
+        it up together with Certificates while stopped.
     CERTIFICATES:
       label: Certificates and ACME accounts
-      help: Keep Certificates and ACME accounts on This host. Nex initializes /etc/letsencrypt without host directory
-        setup. Back up together with proxy data using Nex stopped-copy mode; this folder contains private keys.
+      help: Mounted at /etc/letsencrypt. Holds certificates and their private keys; keep it on This host and
+        back it up with the proxy data.
 services:
   nginx-proxy-manager:
     image: jc21/nginx-proxy-manager:latest
     environment:
       TZ: ${TZ:-Etc/UTC}
       DB_SQLITE_FILE: /data/database.sqlite
+      INITIAL_ADMIN_EMAIL: ${ADMIN_EMAIL}
+      INITIAL_ADMIN_PASSWORD: ${ADMIN_PASSWORD}
     ports:
     - ${PORT:-81}:81/tcp
     - ${HTTP_PORT:-80}:80/tcp

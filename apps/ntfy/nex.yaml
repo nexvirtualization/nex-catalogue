@@ -5,7 +5,7 @@ x-nex:
   description: >-
     HTTP notification server with persistent messages, attachments and private topics. Anonymous
     topic access is denied. Nex creates the initial administrator from your username and password. Use HTTPS for client
-    connections; browser Web Push and iOS instant push need additional upstream configuration.
+    connections; browser Web Push needs additional upstream configuration.
   category: communication
   website: https://ntfy.sh
   source: https://github.com/binwiederhier/ntfy
@@ -13,25 +13,35 @@ x-nex:
   scalable: false
   primary_service: ntfy
   tags: [notifications, push, alerts]
+  web:
+    service: ntfy
+    scheme: http
+    port: 80
   options:
     BASE_URL:
       label: Public web address
-      help: Required full client-facing URL, including scheme and any port, for example https://notify.example.com. Needed to build notification attachment links.
+      help: The full URL clients use, including scheme and any port, for example https://ntfy.example.com.
+        Needed for attachment links.
     ADMIN_USER:
-      label: Initial administrator
-      help: Administrator managed by Nex settings. Use letters, digits, underscores or hyphens. Changing this name removes the previous provisioned account at restart.
+      label: Admin username
+      help: Letters, digits, underscores or hyphens. Renaming it removes the old account at the next restart.
     ADMIN_PASSWORD:
-      label: Initial administrator password
+      label: Admin password
       type: password
-      help: Choose a strong password or use Nex Generate. Nex hashes it inside the container; saving a changed password and restarting updates this administrator.
+      generate: {format: alnum, length: 24}
+      help: Use Generate or choose a strong password. Saving a new password and restarting updates the
+        account.
+    UPSTREAM_BASE_URL:
+      label: iOS push relay
+      help: Enter https://ntfy.sh to get instant notifications in the ntfy iPhone app; leave empty
+        otherwise. The relay sees only a hash of each topic, not message content.
     PORT:
       label: Web port
       help: The app listens on TCP port 80 on its default Docker network. Nex does not publish it on host
-        addresses. A reverse proxy must support long-lived streaming requests. Set Public web address to the
-        client-facing URL.
+        addresses. A reverse proxy must allow long-lived streaming requests.
     DATA:
       label: Messages and accounts
-      help: Message cache, user database and attachments at /data. Prefer This host for SQLite. Back up this folder and allow the container to write it.
+      help: Message cache, user database and attachments. Keep it on This host for SQLite and back it up.
 services:
   ntfy:
     image: docker.io/binwiederhier/ntfy:latest
@@ -51,6 +61,7 @@ services:
       NTFY_ENABLE_LOGIN: "true"
       NTFY_CACHE_FILE: /data/cache.db
       NTFY_ATTACHMENT_CACHE_DIR: /data/attachments
+      NTFY_UPSTREAM_BASE_URL: "${UPSTREAM_BASE_URL:-}"
     ports:
       - "${PORT:-80}:80/tcp"
     volumes:

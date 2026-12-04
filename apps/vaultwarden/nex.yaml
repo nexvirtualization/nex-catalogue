@@ -19,27 +19,29 @@ x-nex:
   - passwords
   - vault
   - bitwarden
+  web:
+    service: vaultwarden
+    scheme: http
+    port: 80
   options:
     DOMAIN:
       label: Public HTTPS URL
-      help: Full public HTTPS URL, such as https://vault.example.org. In Nginx Proxy Manager use this app's Nex
-        Name inside applications and internal port 80 as the upstream, with a trusted certificate and WebSockets
-        enabled.
+      help: The address you will use to reach the vault, for example https://vault.example.org. Clients need
+        HTTPS; proxy it to this app on port 80 with WebSockets on.
     ADMIN_TOKEN:
-      label: Administrator token
-      help: Use Generate for a unique long Administrator token; open /admin over HTTPS to invite accounts. Nex password
-        fields hide the answer in the UI, but deployment settings and backup manifests retain it; protect access
-        to Nex and its backup repository.
+      label: Admin token
       type: password
+      generate: {format: alnum, length: 48}
+      help: Use Generate and save it. Open /admin with this token to invite your first account, since public
+        sign-up is off. Anyone with it controls the server.
     PORT:
       label: Web port
       help: The app listens on TCP port 80 on its default Docker network. Nex does not publish it on host
         addresses.
     DATA:
       label: Vault data
-      help: Keep Vault data on This host; Nex creates and initializes the /data volume. Include it in a stopped
-        Nex backup; it holds the SQLite database, attachments, keys and admin configuration. No host filesystem
-        bootstrap is required.
+      help: Mounted at /data. Holds the SQLite database, attachments and keys. Keep it on This host and back it
+        up with the stopped-copy option.
 services:
   vaultwarden:
     image: vaultwarden/server:latest

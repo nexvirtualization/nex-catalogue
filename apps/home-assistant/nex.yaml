@@ -19,19 +19,23 @@ x-nex:
   - smart-home
   - automation
   - iot
+  web:
+    service: home-assistant
+    scheme: http
+    port: 8123
   options:
     TZ:
       label: Time zone
-      help: IANA time zone, such as Australia/Sydney or Etc/UTC.
+      help: IANA time zone for automations, schedules and history, for example Australia/Sydney.
     PORT:
       label: Web port
       help: The app listens on TCP port 8123 on its default Docker network. Nex does not publish it on host
-        addresses.
+        addresses. Create the owner account straight after install.
     CONFIG:
       label: Configuration and history
-      help: Keep Configuration and history on This host for the default single-host install. Nex creates its persistent
-        /config volume; no host folder setup is needed. Include this folder in a stopped Nex backup; it holds credentials,
-        settings and history.
+      help: Settings, credentials, automations and history. Keep on This host and back up this folder. The image
+        runs as root.
+  primary_service: home-assistant
 services:
   home-assistant:
     image: ghcr.io/home-assistant/home-assistant:latest

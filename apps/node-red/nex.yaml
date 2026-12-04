@@ -14,18 +14,22 @@ x-nex:
   scalable: false
   primary_service: node-red
   tags: [automation, flows, iot]
+  web:
+    service: node-red
+    scheme: http
+    port: 1880
   options:
     TZ:
       label: Time zone
-      help: IANA time zone used by flows and schedules, such as Etc/UTC.
+      help: Time zone used by flows and schedules, for example Europe/London.
     PORT:
       label: Editor port
       help: The app listens on TCP port 1880 on its default Docker network. Nex does not publish it on host
-        addresses. The editor starts without a login; set adminAuth using Nex File Browser or use an
-        authenticating proxy.
+        addresses. The editor has no login until you set adminAuth in settings.js.
     DATA:
       label: Flows and settings
-      help: Flows, credentials, settings.js and installed nodes at /data. New This host storage inherits writable UID 1000 ownership from the image; existing share folders must already permit that user to write. Pin one host in Basics for File Browser. Back up this folder including the credentials key.
+      help: Flows, credentials, settings.js and installed nodes. Must be writable by UID 1000; back it up,
+        including the credentials key.
 services:
   node-red:
     image: docker.io/nodered/node-red:latest

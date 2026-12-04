@@ -9,33 +9,38 @@ x-nex:
   source: https://github.com/Prowlarr/Prowlarr
   license: GPL-3.0
   scalable: false
+  primary_service: prowlarr
   tags: [indexers, automation]
+  web:
+    service: prowlarr
+    scheme: http
+    port: 9696
   options:
     PUID:
       label: User ID
-      help: Numeric UID used by the application. Both storage and any imported files must be writable by this UID or the selected group.
+      help: Numeric UID the app runs as. Storage folders must be writable by this UID or the group below.
     PGID:
       label: Group ID
-      help: Numeric GID used by the application. Match the group allowed to write its storage; Nex does not grant these permissions automatically.
+      help: Numeric GID the app runs as. Match the group that can write the storage folders.
     TZ:
       label: Time zone
-      help: IANA time zone name, such as Etc/UTC.
+      help: Time zone for schedules and logs, for example Europe/London.
     PORT:
       label: Web port
       help: The app listens on TCP port 9696 on its default Docker network. Nex does not publish it on host
-        addresses. Set up application authentication before allowing other users to connect.
+        addresses. Prowlarr asks you to create a login on first visit.
     CONFIG:
       label: Configuration
-      help: Persistent settings, database and credentials at /config. Must be writable by the selected UID/GID; back up this folder.
+      help: Settings, database and API keys. Must be writable by the user ID above; back it up.
 services:
   prowlarr:
     image: ghcr.io/linuxserver/prowlarr:latest
     environment:
-      PUID: "${PUID:-0}"
-      PGID: "${PGID:-0}"
+      PUID: "${PUID:-1000}"
+      PGID: "${PGID:-1000}"
       TZ: "${TZ:-Etc/UTC}"
     ports:
-      - "${PORT:-9696}:9696"
+      - "${PORT:-9696}:9696/tcp"
     volumes:
       - "${CONFIG}:/config"
     deploy:
