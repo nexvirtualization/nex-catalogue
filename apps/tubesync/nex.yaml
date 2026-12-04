@@ -35,8 +35,8 @@ services:
   tubesync:
     image: ghcr.io/meeb/tubesync:latest
     environment:
-      PUID: '1000'
-      PGID: '1000'
+      PUID: '0'
+      PGID: '0'
       HTTP_USER: ${ADMIN_USER:-admin}
       HTTP_PASS: ${ADMIN_PASSWORD}
     volumes:

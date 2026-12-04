@@ -35,8 +35,8 @@ services:
     image: docker.io/librenms/librenms:latest
     environment:
       DB_TIMEOUT: '60'
-      PUID: '1000'
-      PGID: '1000'
+      PUID: '0'
+      PGID: '0'
       DB_HOST: mariadb
       DB_NAME: librenms
       DB_USER: librenms

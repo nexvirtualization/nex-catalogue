@@ -39,8 +39,8 @@ services:
     environment:
       ALLOW_SIGNUP: "false"
       BASE_URL: "${BASE_URL}"
-      PUID: "${PUID:-1000}"
-      PGID: "${PGID:-1000}"
+      PUID: "${PUID:-0}"
+      PGID: "${PGID:-0}"
       TZ: "${TZ:-Etc/UTC}"
     ports:
       - "${PORT:-9000}:9000/tcp"

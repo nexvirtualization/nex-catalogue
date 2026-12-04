@@ -51,8 +51,8 @@ services:
   mopidy:
     image: ghcr.io/sweisgerber/mopidy:latest
     environment:
-      PUID: ${PUID:-1000}
-      PGID: ${PGID:-1000}
+      PUID: ${PUID:-0}
+      PGID: ${PGID:-0}
       TZ: ${TZ:-Etc/UTC}
     ports:
     - ${PORT:-6680}:6680/tcp

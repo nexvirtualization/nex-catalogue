@@ -26,8 +26,8 @@ services:
     image: docker.io/indifferentbroccoli/icarus-server-docker:latest
     environment:
       SERVER_NAME: Nex Icarus
-      PUID: '1000'
-      PGID: '1000'
+      PUID: '0'
+      PGID: '0'
       UPDATE_ON_START: 'true'
     expose:
       - 17777/udp

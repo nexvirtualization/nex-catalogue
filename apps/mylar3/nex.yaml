@@ -34,8 +34,8 @@ services:
   mylar3:
     image: lscr.io/linuxserver/mylar3:latest
     environment:
-      PUID: '1000'
-      PGID: '1000'
+      PUID: '0'
+      PGID: '0'
       TZ: ${TZ}
     volumes:
     - ${FOLDER_1}:/config

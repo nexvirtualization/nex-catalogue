@@ -33,8 +33,8 @@ services:
       AUTH_MODE: authenticated
       SERVER_NAME: ${SERVER_NAME:-Nex Hytale}
       ENABLE_BACKUPS: 'false'
-      PUID: '1000'
-      PGID: '1000'
+      PUID: '0'
+      PGID: '0'
     expose:
     - 5520/udp
     volumes:

@@ -38,8 +38,8 @@ services:
     image: ghcr.io/gethomepage/homepage:latest
     environment:
       HOMEPAGE_ALLOWED_HOSTS: "${ALLOWED_HOSTS}"
-      PUID: "${PUID:-1000}"
-      PGID: "${PGID:-1000}"
+      PUID: "${PUID:-0}"
+      PGID: "${PGID:-0}"
       LOG_TARGETS: stdout
     ports:
       - "${PORT:-3000}:3000/tcp"

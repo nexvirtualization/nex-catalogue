@@ -60,11 +60,11 @@ x-nex:
         file does not exist yet.
     USER_UID:
       label: Run as user ID
-      help: Non-root numeric UID Authelia runs as. Leave empty for 1000. The configuration folder is handed
+      help: Numeric UID Authelia runs as. Leave empty for 0. The configuration folder is handed
         to it at start.
     USER_GID:
       label: Run as group ID
-      help: Non-root numeric GID Authelia runs as. Leave empty for 1000.
+      help: Numeric GID Authelia runs as. Leave empty for 0.
     PORT:
       label: HTTP backend port
       help: The app listens on TCP port 9091 on its default Docker network. Nex does not publish it on host
@@ -127,8 +127,8 @@ services:
       ADMIN_USERNAME: "${ADMIN_USERNAME:-admin}"
       ADMIN_PASSWORD: "${ADMIN_PASSWORD}"
       ADMIN_EMAIL: "${ADMIN_EMAIL:-admin@example.com}"
-      PUID: "${USER_UID:-1000}"
-      PGID: "${USER_GID:-1000}"
+      PUID: "${USER_UID:-0}"
+      PGID: "${USER_GID:-0}"
     ports:
       - "${PORT:-9091}:9091/tcp"
     volumes:

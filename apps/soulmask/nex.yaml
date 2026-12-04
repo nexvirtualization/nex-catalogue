@@ -33,8 +33,8 @@ services:
   soulmask:
     image: docker.io/indifferentbroccoli/soulmask-server-docker:latest
     environment:
-      PUID: '1000'
-      PGID: '1000'
+      PUID: '0'
+      PGID: '0'
       SERVER_NAME: Nex Soulmask
       SERVER_PASSWORD: ${JOIN_PASSWORD}
       JOIN_PASSWORD: ${JOIN_PASSWORD}

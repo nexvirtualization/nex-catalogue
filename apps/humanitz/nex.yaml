@@ -25,8 +25,8 @@ services:
   humanitz:
     image: docker.io/indifferentbroccoli/humanitz-server-docker:latest
     environment:
-      PUID: '1000'
-      PGID: '1000'
+      PUID: '0'
+      PGID: '0'
       UPDATE_ON_START: 'true'
     expose:
       - 7777/udp

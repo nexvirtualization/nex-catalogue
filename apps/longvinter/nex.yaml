@@ -48,8 +48,8 @@ services:
         -e "s#$$steamcmd#/usr/local/bin/steamcmd-retry#" /home/steam/server/helper_install.sh
       exec /home/steam/server/init.sh
     environment:
-      PUID: '1000'
-      PGID: '1000'
+      PUID: '0'
+      PGID: '0'
       PORT: '7777'
       CFG_SERVER_NAME: Nex Longvinter
       CFG_PASSWORD: ${JOIN_PASSWORD}

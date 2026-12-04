@@ -87,8 +87,8 @@ services:
   mastodon:
     image: lscr.io/linuxserver/mastodon:latest
     environment:
-      PUID: '1000'
-      PGID: '1000'
+      PUID: '0'
+      PGID: '0'
       DB_PORT: '5432'
       REDIS_PORT: '6379'
       ES_ENABLED: 'false'

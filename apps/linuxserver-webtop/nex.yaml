@@ -29,8 +29,8 @@ services:
   linuxserver-webtop:
     image: lscr.io/linuxserver/webtop:latest
     environment:
-      PUID: '1000'
-      PGID: '1000'
+      PUID: '0'
+      PGID: '0'
       CUSTOM_USER: nex
       PASSWORD: ${PASSWORD}
     volumes:

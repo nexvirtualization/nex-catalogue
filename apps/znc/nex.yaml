@@ -23,8 +23,8 @@ services:
   znc:
     image: lscr.io/linuxserver/znc:latest
     environment:
-      PUID: '1000'
-      PGID: '1000'
+      PUID: '0'
+      PGID: '0'
     volumes:
     - ${CONFIG}:/config
     ports:

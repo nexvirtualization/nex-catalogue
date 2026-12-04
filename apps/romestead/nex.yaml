@@ -29,8 +29,8 @@ services:
   romestead:
     image: docker.io/indifferentbroccoli/romestead-server-docker:latest
     environment:
-      PUID: '1000'
-      PGID: '1000'
+      PUID: '0'
+      PGID: '0'
       UPDATE_ON_START: 'true'
       AUTO_CREATE_AND_LOAD_WORLD: 'true'
       ENABLE_CHEATS: 'false'

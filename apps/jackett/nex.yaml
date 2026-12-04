@@ -29,8 +29,8 @@ services:
   server:
     image: lscr.io/linuxserver/jackett:latest
     environment:
-      PUID: '1000'
-      PGID: '1000'
+      PUID: '0'
+      PGID: '0'
     volumes:
     - ${FOLDER_1}:/config
     - ${FOLDER_2}:/downloads

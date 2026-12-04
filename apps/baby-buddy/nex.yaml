@@ -29,8 +29,8 @@ services:
   babybuddy:
     image: lscr.io/linuxserver/babybuddy:latest
     environment:
-      PUID: '1000'
-      PGID: '1000'
+      PUID: '0'
+      PGID: '0'
       TZ: Europe/Madrid
       CSRF_TRUSTED_ORIGINS: ${PUBLIC_URL}
     volumes:

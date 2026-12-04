@@ -53,8 +53,8 @@ services:
     environment:
       CUSTOM_USER: ${APP_USERNAME:-admin}
       PASSWORD: ${APP_PASSWORD}
-      PUID: ${PUID:-1000}
-      PGID: ${PGID:-1000}
+      PUID: ${PUID:-0}
+      PGID: ${PGID:-0}
       TZ: ${TZ:-Etc/UTC}
     ports:
     - ${PORT:-3001}:3001/tcp

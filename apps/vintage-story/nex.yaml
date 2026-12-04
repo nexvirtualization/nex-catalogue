@@ -34,8 +34,8 @@ services:
     environment:
       SERVER_NAME: ${SERVER_NAME:-Nex Vintage Story}
       SERVER_PASSWORD: ${JOIN_PASSWORD}
-      PUID: '1000'
-      PGID: '1000'
+      PUID: '0'
+      PGID: '0'
       VS_VERSION: latest
       VS_BRANCH: stable
       UPDATE_ON_START: 'true'

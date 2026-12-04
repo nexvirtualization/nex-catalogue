@@ -30,8 +30,8 @@ services:
   web:
     image: lscr.io/linuxserver/pyload-ng:latest
     environment:
-      PUID: '1000'
-      PGID: '1000'
+      PUID: '0'
+      PGID: '0'
       TZ: Etc/UTC
     volumes:
     - ${FOLDER_1}:/config

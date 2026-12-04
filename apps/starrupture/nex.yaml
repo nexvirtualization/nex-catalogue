@@ -39,8 +39,8 @@ services:
   starrupture:
     image: docker.io/indifferentbroccoli/starrupture-server-docker:latest
     environment:
-      PUID: '1000'
-      PGID: '1000'
+      PUID: '0'
+      PGID: '0'
       SERVER_NAME: Nex StarRupture
       DEFAULT_PORT: '7777'
       USE_DSSETTINGS: 'true'
