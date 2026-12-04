@@ -25,8 +25,8 @@ services:
   comfyui:
     image: ghcr.io/romkey/comfyui-docker:0.38.0-cpu
     environment:
-      PUID: '0'
-      PGID: '0'
+      PUID: '1000'
+      PGID: '1000'
       COMFYUI_CPU: 'true'
     volumes:
     - ${DATA}:/data

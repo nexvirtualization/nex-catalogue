@@ -37,8 +37,8 @@ services:
       ADMIN_PASSWORD: ${ADMIN_PASSWORD}
       RCON_PASSWORD: ${RCON_PASSWORD}
       UPDATE_ON_START: 'true'
-      PUID: '0'
-      PGID: '0'
+      PUID: '1000'
+      PGID: '1000'
     expose:
     - 7777/udp
     - 7778/udp

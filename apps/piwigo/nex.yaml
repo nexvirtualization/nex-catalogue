@@ -46,8 +46,8 @@ services:
   piwigo:
     image: lscr.io/linuxserver/piwigo:latest
     environment:
-      PUID: '0'
-      PGID: '0'
+      PUID: '1000'
+      PGID: '1000'
       TZ: America/Sao_Paulo
       DB_PASSWORD: ${DB_PASSWORD}
       PIWIGO_ADMIN_EMAIL: ${ADMIN_EMAIL}

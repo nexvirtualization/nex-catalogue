@@ -25,8 +25,8 @@ services:
   dokuwiki:
     image: lscr.io/linuxserver/dokuwiki:latest
     environment:
-      PUID: '0'
-      PGID: '0'
+      PUID: '1000'
+      PGID: '1000'
     volumes:
     - ${CONFIG}:/config
     ports:
