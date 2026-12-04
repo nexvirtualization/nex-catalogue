@@ -186,6 +186,8 @@ RELEASE_IMAGES = {
     'elabftw': ('docker.io/elabftw/elabimg:stable',),
     'elasticsearch': ('docker.elastic.co/elasticsearch/elasticsearch:9.5.3',),
     'ersatztv-legacy': ('ghcr.io/ersatztv/legacy:v26.12.0',),
+    # 1.5.15+ cannot initialize an empty MariaDB 11.8 database; see apps/everydocs/nex.yaml.
+    'everydocs': ('docker.io/jonashellmann/everydocs:1.5.14',),
     'family-accounting-tool': ('docker.io/library/mariadb:10.11',),
     'featbit': ('docker.io/featbit/featbit-api-server:6.1.2', 'docker.io/featbit/featbit-evaluation-server:6.1.2', 'docker.io/featbit/featbit-ui:6.1.2'),
     'fider': ('docker.io/getfider/fider:stable',),
