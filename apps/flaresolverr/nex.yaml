@@ -1,0 +1,44 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+x-nex:
+  name: FlareSolverr
+  summary: Get Prowlarr and Jackett past Cloudflare protection on indexer sites
+  description: >-
+    A proxy that opens indexer pages in a headless browser so they get past Cloudflare checks, then passes the
+    result back to Prowlarr or Jackett. It has no web interface and no login, so keep it on Nex's app network
+    rather than publishing it. Each request starts a browser, so allow about 1 GB of memory.
+  category: downloads
+  website: https://github.com/FlareSolverr/FlareSolverr
+  source: https://github.com/FlareSolverr/FlareSolverr
+  docs: https://github.com/FlareSolverr/FlareSolverr#readme
+  license: MIT
+  scalable: false
+  primary_service: flaresolverr
+  tags: [indexers, proxy, automation]
+  works_with: [prowlarr, jackett]
+  memory_mib: 1024
+  options:
+    PORT:
+      label: Proxy port
+      help: The app listens on TCP port 8191 on its default Docker network. Nex does not publish it on host
+        addresses, and Prowlarr and Jackett reach it at http://flaresolverr:8191 without publishing. It has no
+        authentication, so publish it only on a trusted network.
+    LOG_LEVEL:
+      label: Log level
+      help: How much FlareSolverr logs, one of debug, info, warning or error.
+    TZ:
+      label: Time zone
+      help: Time zone for logs, for example Europe/London.
+  post_install: >-
+    In Prowlarr, open Settings, Indexers, add a FlareSolverr proxy with host http://flaresolverr:8191 and a tag
+    such as flaresolverr, then add the same tag to the indexers that need it. In Jackett, enter
+    http://flaresolverr:8191 as the FlareSolverr API URL.
+services:
+  flaresolverr:
+    image: ghcr.io/flaresolverr/flaresolverr:latest
+    environment:
+      LOG_LEVEL: "${LOG_LEVEL:-info}"
+      TZ: "${TZ:-Etc/UTC}"
+    ports:
+      - "${PORT:-8191}:8191/tcp"
+    deploy:
+      replicas: 1

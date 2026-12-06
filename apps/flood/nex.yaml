@@ -1,0 +1,52 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+x-nex:
+  name: Flood
+  summary: Modern web interface for qBittorrent, Transmission and other torrent clients
+  description: >-
+    A fast, mobile-friendly dashboard for an existing torrent client. Flood does not download anything itself;
+    install qBittorrent or Transmission too, then connect Flood to it on first visit. One copy only.
+  category: downloads
+  website: https://flood.js.org
+  source: https://github.com/jesec/flood
+  docs: https://flood.js.org
+  license: GPL-3.0
+  scalable: false
+  primary_service: flood
+  tags: [torrent, downloads]
+  works_with: [qbittorrent, transmission]
+  web:
+    service: flood
+    scheme: http
+    port: 3000
+  options:
+    PORT:
+      label: Web port
+      help: The app listens on TCP port 3000 on its default Docker network. Nex does not publish it on host
+        addresses. Flood asks you to create its administrator on first visit; do this before others can reach
+        it.
+    PUID:
+      label: User ID
+      help: Numeric user Flood runs as, usually 1000. The settings folder must be writable by this user.
+    PGID:
+      label: Group ID
+      help: Numeric group Flood runs as, usually 1000.
+    CONFIG:
+      label: Settings
+      help: Mounted at /config. Flood's users, client connections and secrets. Back it up.
+  first_sign_in: >-
+    Open the web interface, create the administrator, then choose your client. For qBittorrent use
+    http://qbittorrent:8080 with its web login; for Transmission use http://transmission:9091/transmission/rpc
+    with its RPC username and password.
+services:
+  flood:
+    image: docker.io/jesec/flood:latest
+    user: "${PUID:-1000}:${PGID:-1000}"
+    environment:
+      FLOOD_OPTION_RUNDIR: /config
+      FLOOD_OPTION_PORT: "3000"
+    ports:
+      - "${PORT:-3000}:3000/tcp"
+    volumes:
+      - "${CONFIG}:/config"
+    deploy:
+      replicas: 1

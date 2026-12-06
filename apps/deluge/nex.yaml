@@ -1,0 +1,120 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+x-nex:
+  name: Deluge
+  summary: Lightweight BitTorrent client with a web interface and plugins
+  description: >-
+    BitTorrent downloads managed from a browser, with a plugin system for labels, scheduling and more. Sign in
+    with the web password from this app's settings. New installs save to /data/downloads and accept peers on port
+    6881, so Sonarr and Radarr can import with hardlinks when they use the same folder. One copy only.
+  category: downloads
+  website: https://deluge-torrent.org
+  source: https://github.com/deluge-torrent/deluge
+  docs: https://docs.linuxserver.io/images/docker-deluge/
+  license: GPL-3.0-or-later
+  scalable: false
+  primary_service: deluge
+  tags: [torrent, downloads]
+  works_with: [sonarr, radarr, lidarr, prowlarr, flood]
+  web:
+    service: deluge
+    scheme: http
+    port: 8112
+  options:
+    WEB_PASSWORD:
+      label: Web password
+      type: password
+      generate:
+        format: alnum
+        length: 24
+      help: Password for the web interface, and for Sonarr or Radarr when they add Deluge as a download
+        client. Nex sets it on every start, so change it here rather than inside Deluge.
+    PORT:
+      label: Web port
+      help: The app listens on TCP port 8112 on its default Docker network. Nex does not publish it on host
+        addresses. Other apps reach it at http://deluge:8112.
+    PEER_PORT:
+      label: Peer port
+      help: Deluge accepts incoming peers on this TCP and UDP port, 6881 by default, on its default Docker
+        network. Nex does not publish it on host addresses; publish it and forward it on your router for
+        better speeds. Nex sets it on every start, so change it here rather than inside Deluge.
+    PUID:
+      label: User ID
+      help: Numeric user that owns downloads and settings, usually 1000. Both folders must be writable by this
+        user or the group below.
+    PGID:
+      label: Group ID
+      help: Numeric group that owns downloads and settings, usually 1000. Nex does not change folder
+        permissions for you.
+    TZ:
+      label: Time zone
+      help: Time zone for schedules and logs, for example Europe/London.
+    CONFIG:
+      label: Settings and torrent state
+      help: Mounted at /config. Deluge settings, plugins and resume data. Back it up along with your downloads.
+    DATA:
+      label: Downloads
+      help: >-
+        Mounted at /data; new installs save to /data/downloads. To share with Sonarr or Radarr, select the same
+        folder on the same share as their Library and downloads folder.
+  first_sign_in: >-
+    Open the web interface and sign in with the web password from this app's settings. In the Connection
+    Manager, select the local daemon and choose Connect.
+  post_install: >-
+    In Sonarr or Radarr, add a Deluge download client with host deluge, port 8112 and the same web password.
+services:
+  deluge:
+    image: lscr.io/linuxserver/deluge:latest
+    entrypoint: [/bin/sh, -ec]
+    command:
+    - |
+      /lsiopy/bin/python3 - <<'EOF'
+      import hashlib, json, os
+
+      def load(path):
+          text = open(path, encoding='utf8').read()
+          return json.loads(text[text.index('}') + 1:])
+
+      def save(path, version, conf):
+          with open(path, 'w', encoding='utf8') as f:
+              f.write(json.dumps({'file': version, 'format': 1}) + json.dumps(conf, indent=4))
+          os.chown(path, int(os.environ['PUID']), int(os.environ['PGID']))
+          os.chmod(path, 0o600)
+
+      # First start only: save into the shared library.
+      if not os.path.exists('/config/core.conf'):
+          core = load('/defaults/core.conf')
+          core.update(download_location='/data/downloads', move_completed_path='/data/downloads')
+          os.makedirs('/data/downloads', exist_ok=True)
+          os.chown('/data/downloads', int(os.environ['PUID']), int(os.environ['PGID']))
+      else:
+          core = load('/config/core.conf')
+
+      # Every start: listen on the published peer port, and use the web password from the Nex settings.
+      peer = int(os.environ['PEER_PORT'])
+      core.update(random_port=False, listen_ports=[peer, peer])
+      save('/config/core.conf', 1, core)
+      try:
+          web = load('/config/web.conf')
+      except (OSError, ValueError):
+          web = {}
+      salt = hashlib.sha1(os.urandom(32)).hexdigest()
+      web.update(pwd_salt=salt, first_login=False,
+                 pwd_sha1=hashlib.sha1((salt + os.environ['DELUGE_WEB_PASSWORD']).encode()).hexdigest())
+      save('/config/web.conf', 2, web)
+      EOF
+      exec /init
+    environment:
+      PUID: "${PUID:-1000}"
+      PGID: "${PGID:-1000}"
+      TZ: "${TZ:-Etc/UTC}"
+      DELUGE_WEB_PASSWORD: "${WEB_PASSWORD}"
+      PEER_PORT: "${PEER_PORT:-6881}"
+    ports:
+      - "${PORT:-8112}:8112/tcp"
+      - "${PEER_PORT:-6881}:${PEER_PORT:-6881}/tcp"
+      - "${PEER_PORT:-6881}:${PEER_PORT:-6881}/udp"
+    volumes:
+      - "${CONFIG}:/config"
+      - "${DATA}:/data"
+    deploy:
+      replicas: 1

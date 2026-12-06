@@ -371,8 +371,9 @@ def validate(root=ROOT):
             for port in svc.get('ports', []):
                 expanded = REF.sub(lambda m: defaults[m[1]], port)
                 published = int(expanded.split(':')[0])
-                assert 1 <= published <= 65535 and published not in ports, (path,port)
-                ports.append(published)
+                protocol = expanded.rpartition('/')[2].lower() if '/' in expanded else 'tcp'
+                assert 1 <= published <= 65535 and (published, protocol) not in ports, (path,port)
+                ports.append((published, protocol))
         print(f'{path.parent.name}: package policy passed')
     return len(manifests)
 

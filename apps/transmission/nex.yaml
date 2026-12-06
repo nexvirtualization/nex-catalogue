@@ -2,53 +2,85 @@
 # Deployment reference: https://github.com/coollabsio/coolify/blob/HEAD/templates/compose/transmission.yaml
 x-nex:
   name: Transmission
-  summary: Fast, easy, free Bittorrent client
-  category: tools
-  description: Fast, easy, free Bittorrent client. Back up the application folders together and keep them writable
-    by the container.
+  summary: Fast, simple BitTorrent client with a web interface
+  description: >-
+    A lightweight BitTorrent client managed from a browser or remote apps. Sign in with the RPC username and
+    password from this app's settings. Torrent files dropped into the watch folder start automatically. One copy
+    only.
+  category: downloads
   source: https://github.com/transmission/transmission
   website: https://transmissionbt.com/
-  docs: https://transmissionbt.com/
+  docs: https://docs.linuxserver.io/images/docker-transmission/
+  license: GPL-2.0-or-later
+  scalable: false
   primary_service: transmission
+  tags: [torrent, downloads]
+  works_with: [sonarr, radarr, lidarr, prowlarr, flood]
+  web:
+    service: transmission
+    scheme: http
+    port: 9091
   options:
     FOLDER_1:
-      label: Config folder
-      help: Nex-managed folder mounted at /config. Select storage with suitable access permissions.
+      label: Settings and torrent state
+      help: Mounted at /config. Transmission settings and resume data. Back it up along with your downloads.
     FOLDER_2:
-      label: Downloads folder
-      help: Nex-managed folder mounted at /downloads. Select storage with suitable access permissions.
+      label: Downloads
+      help: >-
+        Mounted at /downloads; finished torrents go to /downloads/complete. To share with Sonarr or Radarr,
+        select the downloads folder inside their Library and downloads folder.
     FOLDER_3:
       label: Watch folder
-      help: Nex-managed folder mounted at /watch. Select storage with suitable access permissions.
+      help: Mounted at /watch. Torrent files copied here are added and started automatically.
     PORT:
-      label: TCP port
+      label: Web port
       help: The app listens on TCP port 9091 on its default Docker network. Nex does not publish it on host
-        addresses.
+        addresses. Other apps reach it at http://transmission:9091.
     RPC_USER:
       label: RPC username
+      help: Username for the web interface and for remote clients such as Sonarr, Radarr and Flood.
     RPC_PASSWORD:
       label: RPC password
       type: password
+      generate:
+        format: alnum
+        length: 24
+      help: Password for the web interface and remote clients. Nex sets it on every start; change it here.
     PEER_TCP_PORT:
-      label: 51413/TCP peer port
-      help: The app listens on TCP port 51413 on its default Docker network. Nex does not publish it on host
-        addresses.
+      label: Peer port
+      help: Transmission accepts incoming peers on this TCP port, 51413 by default, on its default Docker
+        network. Nex does not publish it on host addresses; publish it and forward it on your router for better
+        speeds.
     PEER_UDP_PORT:
-      label: 51413/UDP peer port
-      help: The app listens on UDP port 51413 on its default Docker network. Nex does not publish it on host
-        addresses.
-  web:
-    port: 9091
-  post_install: Sign in to the RPC web interface with the configured username and password. /downloads contains
-    transfers, and /watch accepts torrent files.
+      label: Peer UDP port
+      help: The published UDP port for peers and DHT. Keep it the same as the peer port unless that UDP port is
+        taken on the host.
+    PUID:
+      label: User ID
+      help: Numeric user that owns downloads and settings, usually 1000. All three folders must be writable by
+        this user or the group below.
+    PGID:
+      label: Group ID
+      help: Numeric group that owns downloads and settings, usually 1000. Nex does not change folder
+        permissions for you.
+    TZ:
+      label: Time zone
+      help: Time zone for schedules and logs, for example Europe/London.
+  first_sign_in: Open the web interface and sign in with the RPC username and password from this app's settings.
+  post_install: >-
+    In Sonarr or Radarr, add a Transmission download client with host transmission, port 9091 and the same
+    username and password. If they mount your library at /data, add a Remote Path Mapping from /downloads/ to
+    /data/downloads/ for host transmission.
 services:
   transmission:
     image: lscr.io/linuxserver/transmission:latest
     environment:
-      PUID: '0'
-      PGID: '0'
-      USER: ${RPC_USER:-admin}
-      PASS: ${RPC_PASSWORD}
+      PUID: "${PUID:-1000}"
+      PGID: "${PGID:-1000}"
+      TZ: "${TZ:-Etc/UTC}"
+      USER: "${RPC_USER:-admin}"
+      PASS: "${RPC_PASSWORD}"
+      PEERPORT: "${PEER_TCP_PORT:-51413}"
     volumes:
     - ${FOLDER_1}:/config
     - ${FOLDER_2}:/downloads
@@ -57,5 +89,5 @@ services:
       replicas: 1
     ports:
     - ${PORT:-9091}:9091/tcp
-    - ${PEER_TCP_PORT:-51413}:51413/tcp
-    - ${PEER_UDP_PORT:-40198}:51413/udp
+    - ${PEER_TCP_PORT:-51413}:${PEER_TCP_PORT:-51413}/tcp
+    - ${PEER_UDP_PORT:-51413}:${PEER_TCP_PORT:-51413}/udp

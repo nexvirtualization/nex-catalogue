@@ -1,0 +1,94 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+x-nex:
+  name: Plex
+  summary: Stream your movies, TV and music to every device
+  description: >-
+    Organizes your media and streams it to Plex apps on TVs, phones, consoles and browsers. Needs a free Plex
+    account. To link the server to your account without any manual steps, paste a claim code from
+    https://plex.tv/claim into Claim code just before you install. Uses software transcoding unless you assign a
+    GPU in this app's Hardware Passthrough tab; hardware transcoding also needs Plex Pass. One copy only.
+  category: media
+  website: https://www.plex.tv
+  source: https://github.com/plexinc/pms-docker
+  docs: https://github.com/plexinc/pms-docker#readme
+  license: Proprietary
+  scalable: false
+  primary_service: plex
+  tags: [media, streaming, video]
+  works_with: [sonarr, radarr, lidarr, seerr, tautulli, kometa, maintainerr, wizarr]
+  web:
+    service: plex
+    scheme: http
+    port: 32400
+    path: /web
+  options:
+    CLAIM_CODE:
+      label: Claim code
+      help: >-
+        Optional, but the easiest way to link the server to your Plex account. Sign in at https://plex.tv/claim,
+        copy the code (it starts with claim-) and install straight away, because it expires after 4 minutes.
+        If it expires before the server starts, get a fresh code, paste it here and save; Plex tries again on
+        every start until it is linked, then ignores this field.
+    SERVER_ADDRESS:
+      label: Address for Plex apps
+      help: >-
+        Optional. The address TVs and phones on your network should use to reach this server, such as
+        http://192.168.1.20:32400 (your Nex host's LAN address and the web port). Without it, Plex apps may
+        fall back to Plex's slower relay. Separate several addresses with commas.
+    PUID:
+      label: User ID
+      help: Numeric user the server runs as, usually 1000. It must be able to write the settings and
+        transcode folders and read your media.
+    PGID:
+      label: Group ID
+      help: Numeric group the server runs as, usually 1000. Nex does not change media folder permissions for
+        you.
+    TZ:
+      label: Time zone
+      help: IANA time zone for scheduled tasks such as library scans, for example Europe/London.
+    PORT:
+      label: Web and streaming port
+      help: >-
+        Plex listens on TCP port 32400 on its default Docker network. Nex does not publish it on host
+        addresses; publish it so Plex apps on your network can connect directly. For Remote Access, forward
+        this port on your router to the Nex host and enter the same number under Settings, Remote Access,
+        Manually specify public port.
+    CONFIG:
+      label: Database and metadata
+      help: Mounted at /config. Holds the library database, artwork and settings, and can grow to tens of GB.
+        Keep it on This host; the Plex database is easily damaged on network shares. Back it up.
+    TRANSCODE:
+      label: Transcode scratch space
+      help: Mounted at /transcode. Temporary files while converting streams; allow a few GB per active
+        stream. Fast local storage works best.
+    MEDIA:
+      label: Media library
+      help: >-
+        Your films, TV and music, mounted read-only at /data. To share a library with Sonarr and Radarr,
+        select the same folder as their Library and downloads folder, then add /data/movies and /data/tv as
+        Plex libraries.
+  first_sign_in: >-
+    Open the web interface and sign in with your Plex account. If you entered a claim code, the server is
+    already linked and the setup wizard opens; otherwise the wizard offers to claim it for you. Name the server
+    and add libraries from folders under /data.
+  post_install: >-
+    If Plex says it cannot find the server or asks you to claim it from your own network, get a new code at
+    https://plex.tv/claim, paste it into Claim code in this app's settings and save. Plex links itself on the
+    next start; no configuration files need editing.
+services:
+  plex:
+    image: docker.io/plexinc/pms-docker:latest
+    environment:
+      PLEX_UID: "${PUID:-1000}"
+      PLEX_GID: "${PGID:-1000}"
+      TZ: "${TZ:-Etc/UTC}"
+      PLEX_CLAIM: "${CLAIM_CODE:-}"
+      ADVERTISE_IP: "${SERVER_ADDRESS:-}"
+    ports:
+      - "${PORT:-32400}:32400/tcp"
+    volumes:
+      - "${CONFIG}:/config"
+      - "${TRANSCODE}:/transcode"
+      - "${MEDIA}:/data:ro"
+    deploy:
+      replicas: 1

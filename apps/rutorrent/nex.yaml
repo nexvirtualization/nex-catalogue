@@ -1,0 +1,97 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+x-nex:
+  name: ruTorrent
+  summary: Efficient rTorrent downloads with the ruTorrent web interface
+  description: >-
+    The rTorrent BitTorrent engine with the ruTorrent web interface and its plugins, a popular choice for
+    large seeding libraries. The web interface and the XML-RPC endpoint used by Sonarr and Radarr both require the
+    username and password from this app's settings. One copy only.
+  category: downloads
+  website: https://github.com/Novik/ruTorrent
+  source: https://github.com/crazy-max/docker-rtorrent-rutorrent
+  docs: https://github.com/crazy-max/docker-rtorrent-rutorrent#readme
+  license: GPL-3.0
+  scalable: false
+  primary_service: rutorrent
+  tags: [torrent, downloads]
+  works_with: [sonarr, radarr, lidarr, prowlarr, autobrr, cross-seed]
+  web:
+    service: rutorrent
+    scheme: http
+    port: 8080
+  options:
+    WEB_USER:
+      label: Username
+      help: Username for the web interface and for XML-RPC clients such as Sonarr and Radarr.
+    WEB_PASSWORD:
+      label: Password
+      type: password
+      generate:
+        format: alnum
+        length: 24
+      help: Password for the web interface and XML-RPC. Nex sets it on every start; change it here.
+    PORT:
+      label: Web port
+      help: The app listens on TCP port 8080 on its default Docker network. Nex does not publish it on host
+        addresses. Other apps reach XML-RPC at http://rutorrent:8000/RPC2 without publishing anything.
+    PEER_PORT:
+      label: Peer port
+      help: rTorrent accepts incoming peers on this TCP port and runs DHT on the same UDP port, 50000 by
+        default. Nex does not publish it on host addresses; publish it and forward it on your router for better
+        speeds.
+    PUID:
+      label: User ID
+      help: Numeric user that owns downloads and settings, usually 1000. Both folders must be writable by this
+        user or the group below.
+    PGID:
+      label: Group ID
+      help: Numeric group that owns downloads and settings, usually 1000. Nex does not change folder
+        permissions for you.
+    TZ:
+      label: Time zone
+      help: Time zone for schedules and logs, for example Europe/London.
+    CONFIG:
+      label: Settings and session
+      help: Mounted at /data. rTorrent session and .rtorrent.rc, ruTorrent settings and plugins. Back it up
+        along with your downloads.
+    DOWNLOADS:
+      label: Downloads
+      help: >-
+        Mounted at /downloads. Unfinished torrents go to /downloads/temp and finished ones to /downloads/complete.
+        To share with Sonarr or Radarr, select the downloads folder inside their Library and downloads folder.
+  first_sign_in: Open the web interface and sign in with the username and password from this app's settings.
+  post_install: >-
+    In Sonarr or Radarr, add an rTorrent download client with host rutorrent, port 8000, URL path RPC2 and the
+    same username and password. If they mount your library at /data, add a Remote Path Mapping from
+    /downloads/ to /data/downloads/ for host rutorrent.
+services:
+  rutorrent:
+    image: docker.io/crazymax/rtorrent-rutorrent:latest
+    entrypoint: [/bin/sh, -ec]
+    command:
+    - |
+      # The image turns off authentication when these files are empty.
+      mkdir -p /passwd
+      printf '%s\n' "$$WEB_PASSWORD" | htpasswd -iBc /passwd/rutorrent.htpasswd "$$WEB_USER"
+      cp /passwd/rutorrent.htpasswd /passwd/rpc.htpasswd
+      cp /passwd/rutorrent.htpasswd /passwd/webdav.htpasswd
+      exec /init
+    environment:
+      PUID: "${PUID:-1000}"
+      PGID: "${PGID:-1000}"
+      TZ: "${TZ:-Etc/UTC}"
+      WEB_USER: "${WEB_USER:-admin}"
+      WEB_PASSWORD: "${WEB_PASSWORD}"
+      RUTORRENT_PORT: "8080"
+      XMLRPC_PORT: "8000"
+      RT_INC_PORT: "${PEER_PORT:-50000}"
+      RT_DHT_PORT: "${PEER_PORT:-50000}"
+    ports:
+      - "${PORT:-8080}:8080/tcp"
+      - "${PEER_PORT:-50000}:${PEER_PORT:-50000}/tcp"
+      - "${PEER_PORT:-50000}:${PEER_PORT:-50000}/udp"
+    volumes:
+      - "${CONFIG}:/data"
+      - "${DOWNLOADS}:/downloads"
+    deploy:
+      replicas: 1

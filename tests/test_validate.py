@@ -74,6 +74,15 @@ class CataloguePolicyTests(unittest.TestCase):
         with self.assertRaisesRegex(AssertionError, 'primary app network'):
             self.check_package(metadata, {'ports': ['7777:7777/udp']})
 
+    def test_published_ports_are_unique_per_protocol(self):
+        # BitTorrent clients accept peers on the same port over TCP and UDP; Core keys ports by protocol.
+        both = ['${PEER_PORT:-6881}:6881/tcp', '${PEER_PORT:-6881}:6881/udp']
+        self.assertEqual(self.check_package(service={'ports': both}), 1)
+        self.assertEqual(self.check_package(service={'ports': ['8080:80', '8080:80/udp']}), 1)
+        for ports in (['8080:80', '8080:81/tcp'], ['53:53/udp', '53:5353/UDP'], ['9000:9000', '${P:-9000}:1/tcp']):
+            with self.subTest(ports=ports), self.assertRaises(AssertionError):
+                self.check_package(service={'ports': ports})
+
     def test_options_use_only_keys_core_reads(self):
         service = {'environment': {'MODE': '${MODE:-fast}'}}
         option = {'label': 'Mode', 'help': 'Leave empty for fast.', 'type': 'text'}

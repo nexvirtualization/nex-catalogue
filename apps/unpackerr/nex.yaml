@@ -1,0 +1,70 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+x-nex:
+  name: Unpackerr
+  summary: Extract RAR and zip downloads so Sonarr, Radarr and Lidarr can import them
+  description: >-
+    Watches the download queues of Sonarr, Radarr and Lidarr, extracts archived releases, lets the app import
+    them, then cleans up the extracted files. Add your apps in its web interface. Select the same downloads
+    folder as those apps so the paths they report exist here too. One copy only.
+  category: downloads
+  website: https://unpackerr.zip
+  source: https://github.com/Unpackerr/unpackerr
+  docs: https://unpackerr.zip/docs/install/docker
+  license: MIT
+  scalable: false
+  primary_service: unpackerr
+  tags: [automation, downloads]
+  works_with: [sonarr, radarr, lidarr, sabnzbd, nzbget, qbittorrent]
+  web:
+    service: unpackerr
+    scheme: http
+    port: 5656
+  options:
+    UI_PASSWORD:
+      label: Web password
+      type: password
+      generate:
+        format: alnum
+        length: 24
+      help: Password for the admin user of the web interface. Nex sets it on every start, so change it here.
+    PORT:
+      label: Web port
+      help: The app listens on TCP port 5656 on its default Docker network. Nex does not publish it on host
+        addresses.
+    PUID:
+      label: User ID
+      help: Numeric user that extracts files, usually 1000. Use the same user as Sonarr and Radarr so they can
+        import and delete what it extracts.
+    PGID:
+      label: Group ID
+      help: Numeric group that extracts files, usually 1000. Nex does not change folder permissions for you.
+    TZ:
+      label: Time zone
+      help: Time zone for logs, for example Europe/London.
+    CONFIG:
+      label: Settings
+      help: Mounted at /config. Holds unpackerr.conf with your app connections and API keys; back it up.
+    DATA:
+      label: Library and downloads
+      help: >-
+        Mounted at /data. Select the same folder on the same share as Sonarr and Radarr use for /data, so a
+        download they report at /data/downloads is at the same path here.
+  first_sign_in: Open the web interface and sign in as admin with the web password from this app's settings.
+  post_install: >-
+    In the web interface's settings, add Sonarr at http://sonarr:8989, Radarr at http://radarr:7878 and Lidarr at
+    http://lidarr:8686, each with the API key from that app's Settings, General page.
+services:
+  unpackerr:
+    image: docker.io/golift/unpackerr:latest
+    user: "${PUID:-1000}:${PGID:-1000}"
+    command: [--config, /config/unpackerr.conf]
+    environment:
+      TZ: "${TZ:-Etc/UTC}"
+      UN_WEBSERVER_UI_PASSWORD: "admin:${UI_PASSWORD}"
+    ports:
+      - "${PORT:-5656}:5656/tcp"
+    volumes:
+      - "${CONFIG}:/config"
+      - "${DATA}:/data"
+    deploy:
+      replicas: 1
